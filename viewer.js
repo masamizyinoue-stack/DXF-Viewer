@@ -1070,6 +1070,18 @@ function buildSnapCache(){
     _scEndPts.push({x:e.cx+e.r*Math.cos(e.a2*Math.PI/180),y:e.cy+e.r*Math.sin(e.a2*Math.PI/180),layer:e.layer});
     const am=(e.a1+e.a2)/2;
     _scMidPts.push({x:e.cx+e.r*Math.cos(am*Math.PI/180),y:e.cy+e.r*Math.sin(am*Math.PI/180),layer:e.layer});
+    // V3_118: 円・円弧の象限点(0°/90°/180°/270°=右・上・左・下)もスナップ候補にする。従来は端点と中点しか無く、
+    // 円は右(0°)と左(中点180°)だけで上下が取れなかった。円弧は、その弧の範囲内にある象限点だけ追加する
+    {
+      var _sw118=(((e.a2-e.a1)%360)+360)%360; if(_sw118<1e-9) _sw118=360;
+      var _rx118=e.rx||e.r, _ry118=e.ry||e.r, _t118=(e.tilt||0)*Math.PI/180, _ct118=Math.cos(_t118), _st118=Math.sin(_t118);
+      for(var _q118=0;_q118<360;_q118+=90){
+        var _d118=(((_q118-e.a1)%360)+360)%360;
+        if(_d118>_sw118+1e-6) continue;
+        var _qa118=_q118*Math.PI/180, _lx118=_rx118*Math.cos(_qa118), _ly118=_ry118*Math.sin(_qa118);
+        _scEndPts.push({x:e.cx+_lx118*_ct118-_ly118*_st118,y:e.cy+_lx118*_st118+_ly118*_ct118,layer:e.layer});
+      }
+    }
   }
   // X座標でソート → 二分探索で高速範囲絞り込み
   _scEndPts.sort((a,b)=>a.x-b.x);
