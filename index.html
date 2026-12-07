@@ -1914,7 +1914,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V3_118';
+const APP_VERSION = 'V3_119';
 
 // =========================================================
 // グローバル状態
@@ -4712,8 +4712,57 @@ document.getElementById('fitBtn').addEventListener('click',()=>{fit();scheduleDr
 // 既存のdialog.jsをそのまま流用)を開く。データ構造(savedViews)・ファイル横断ジャンプ・
 // PDFページ復元のロジックは変更していない
 // updateViewmemoState → ui.js
+// V3_119: 記憶VIEWへ飛んだ直後、何も触らない間だけ左上に「前の画面に戻る」ボタンを出し、押すと飛ぶ前の表示(ファイル・ページ・位置・拡大)へ戻す
+var _vbmPrev119=null;
+function _vbmHideBack119(){
+  var b=document.getElementById('vbmBack119'); if(b) b.style.display='none';
+  _vbmPrev119=null;
+  document.removeEventListener('pointerdown',_vbmAnyTouch119,true);
+  document.removeEventListener('keydown',_vbmAnyTouch119,true);
+  document.removeEventListener('wheel',_vbmAnyTouch119,true);
+}
+function _vbmAnyTouch119(e){
+  if(e&&e.target&&e.target.id==='vbmBack119') return;
+  if(e&&e.type==='pointerdown'&&e.target&&e.target.closest&&e.target.closest('.vbm')) return; // 記憶ボタン自体の操作では消さない(新しい記憶で出し直す)
+  _vbmHideBack119();
+}
+function _vbmShowBack119(prev){
+  var b=document.getElementById('vbmBack119');
+  if(!b){
+    b=document.createElement('button'); b.id='vbmBack119'; b.type='button'; b.textContent='↩ 前の画面に戻る';
+    b.style.cssText='position:fixed;z-index:5500;padding:8px 14px;border-radius:8px;border:1px solid #4a7a9a;background:rgba(14,30,48,.94);color:#bfe6ff;font-size:14px;font-weight:700;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.4)';
+    b.addEventListener('click',async function(){ var p=_vbmPrev119; _vbmHideBack119(); if(p) await _vbmGoBack119(p); });
+    document.body.appendChild(b);
+  }
+  var st=document.getElementById('stage')||document.getElementById('ov'), r=st?st.getBoundingClientRect():{left:0,top:60};
+  var top=r.top+12, pc=document.getElementById('pdfPageCtrl');
+  if(pc&&pc.offsetParent!==null){ var pr=pc.getBoundingClientRect(); if(pr.height>0) top=Math.max(top,pr.bottom+8); }
+  b.style.left=(r.left+12)+'px'; b.style.top=top+'px'; b.style.display='';
+  _vbmPrev119=prev;
+  setTimeout(function(){
+    document.addEventListener('pointerdown',_vbmAnyTouch119,true);
+    document.addEventListener('keydown',_vbmAnyTouch119,true);
+    document.addEventListener('wheel',_vbmAnyTouch119,true);
+  },0);
+}
+async function _vbmGoBack119(p){
+  if(p.fileKey && (currentFileIdx<0 || !openFiles[currentFileIdx] || openFiles[currentFileIdx].fileKey!==p.fileKey)){
+    var ti=openFiles.findIndex(function(f){return f.fileKey===p.fileKey;});
+    if(ti<0){ showGuide('元のファイルは閉じられています',1800); return; }
+    switchToFile(ti);
+  }
+  if(p.pdfPageNum&&typeof pdfDoc!=='undefined'&&pdfDoc&&pdfPageNum!==p.pdfPageNum&&p.pdfPageNum>=1&&p.pdfPageNum<=pdfDoc.numPages){
+    pdfPageNum=p.pdfPageNum;
+    var pi=document.getElementById('pageInfo'); if(pi) pi.textContent=pdfPageNum+'/'+pdfDoc.numPages;
+    await renderPdfPage(pdfPageNum);
+  }
+  tx=p.tx;ty=p.ty;scale=p.scale;scheduleDraw();scheduleOverlay();scheduleSave();
+  showGuide('前の画面に戻しました',1200);
+}
 async function _vbmRestore(i){
   var sv=savedViews[i];if(!sv)return;
+  var _prev119={tx:tx,ty:ty,scale:scale,fileKey:(currentFileIdx>=0&&openFiles[currentFileIdx])?openFiles[currentFileIdx].fileKey:null,pdfPageNum:(typeof pdfDoc!=='undefined'&&pdfDoc&&typeof pdfPageNum!=='undefined')?pdfPageNum:null};
+  _vbmHideBack119();
   // V0_160: 記憶がどのファイルのものかをfileKeyで判定し、今開いているファイルと
   // 違う場合は該当タブへ自動的に切り替えてから表示位置を復元する
   if(sv.fileKey && (currentFileIdx<0 || !openFiles[currentFileIdx] || openFiles[currentFileIdx].fileKey!==sv.fileKey)){
@@ -4735,6 +4784,7 @@ async function _vbmRestore(i){
   }
   tx=sv.tx;ty=sv.ty;scale=sv.scale;scheduleDraw();scheduleOverlay();
   showGuide('記憶'+(i+1)+'を表示しました',1200);
+  _vbmShowBack119(_prev119); // V3_119
 }
 document.querySelectorAll('.vbm').forEach(btn=>{
   const i=parseInt(btn.dataset.vi);
