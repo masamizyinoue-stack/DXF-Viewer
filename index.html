@@ -1914,7 +1914,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V3_119';
+const APP_VERSION = 'V3_120';
 
 // =========================================================
 // グローバル状態
@@ -4734,10 +4734,19 @@ function _vbmShowBack119(prev){
     b.addEventListener('click',async function(){ var p=_vbmPrev119; _vbmHideBack119(); if(p) await _vbmGoBack119(p); });
     document.body.appendChild(b);
   }
-  var st=document.getElementById('stage')||document.getElementById('ov'), r=st?st.getBoundingClientRect():{left:0,top:60};
-  var top=r.top+12, pc=document.getElementById('pdfPageCtrl');
-  if(pc&&pc.offsetParent!==null){ var pr=pc.getBoundingClientRect(); if(pr.height>0) top=Math.max(top,pr.bottom+8); }
-  b.style.left=(r.left+12)+'px'; b.style.top=top+'px'; b.style.display='';
+  // V3_120: 押した記憶ボタン(1〜5)の左隣に出す。ボタンが見つからない時は画面左上
+  b.style.display=''; b.style.visibility='hidden';
+  var vb=(prev&&prev.slot!=null)?document.querySelector('.vbm[data-vi="'+prev.slot+'"]'):null;
+  var vr=vb?vb.getBoundingClientRect():null;
+  if(vr&&vr.width>0){
+    var bw=b.offsetWidth, bh=b.offsetHeight;
+    var lx=vr.left-bw-8; if(lx<4) lx=4;
+    b.style.left=lx+'px'; b.style.top=Math.max(4,vr.top+(vr.height-bh)/2)+'px';
+  }else{
+    var st=document.getElementById('stage')||document.getElementById('ov'), r=st?st.getBoundingClientRect():{left:0,top:60};
+    b.style.left=(r.left+12)+'px'; b.style.top=(r.top+12)+'px';
+  }
+  b.style.visibility='';
   _vbmPrev119=prev;
   setTimeout(function(){
     document.addEventListener('pointerdown',_vbmAnyTouch119,true);
@@ -4761,7 +4770,7 @@ async function _vbmGoBack119(p){
 }
 async function _vbmRestore(i){
   var sv=savedViews[i];if(!sv)return;
-  var _prev119={tx:tx,ty:ty,scale:scale,fileKey:(currentFileIdx>=0&&openFiles[currentFileIdx])?openFiles[currentFileIdx].fileKey:null,pdfPageNum:(typeof pdfDoc!=='undefined'&&pdfDoc&&typeof pdfPageNum!=='undefined')?pdfPageNum:null};
+  var _prev119={slot:i,tx:tx,ty:ty,scale:scale,fileKey:(currentFileIdx>=0&&openFiles[currentFileIdx])?openFiles[currentFileIdx].fileKey:null,pdfPageNum:(typeof pdfDoc!=='undefined'&&pdfDoc&&typeof pdfPageNum!=='undefined')?pdfPageNum:null};
   _vbmHideBack119();
   // V0_160: 記憶がどのファイルのものかをfileKeyで判定し、今開いているファイルと
   // 違う場合は該当タブへ自動的に切り替えてから表示位置を復元する
