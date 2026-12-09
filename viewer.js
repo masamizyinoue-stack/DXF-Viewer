@@ -1095,6 +1095,20 @@ function checkPerfMode(){
   if(perfMode) console.log('[PerfMode] 軽量モード ON: '+n+' 要素');
 }
 
+// V3_122: 書き込み文字の大きさの基準倍率。PDFの時は「今の画面にページ全体を収めた時の倍率」を毎回その場で求める
+// (保存値・古いfitScaleに左右されない)。画面表示・HD-PDF書出で同じ値を使い、「全体」を押す前後で文字の大きさが変わらず、
+// PDF出力ともずれないようにする。PDF以外(DXF)は従来通りfitScale。pw/phを渡すとそのページの大きさで求める(書出用)
+function _textFitRef(pw,ph){
+  try{
+    if(!(pw>0&&ph>0)&&typeof pdfImage!=='undefined'&&pdfImage&&pdfImage.ww>0&&pdfImage.wh>0){ pw=pdfImage.ww; ph=pdfImage.wh; }
+    if(pw>0&&ph>0&&typeof cv!=='undefined'&&cv&&cv.width>0){
+      var dpr=window.devicePixelRatio||1, W=cv.width/dpr, H=cv.height/dpr, m=0.005;
+      var s=Math.min(W*(1-2*m)/pw,H*(1-2*m)/ph);
+      if(isFinite(s)&&s>0) return s;
+    }
+  }catch(e){}
+  return (typeof fitScale==='number'&&fitScale>0)?fitScale:(typeof scale==='number'&&scale>0?scale:1);
+}
 function fit(){
   // V0_74: CSS pixel基準に修正（dpr対応）、5%余白、非表示レイヤ除外済みBBox使用
   const bb=computeBBox();

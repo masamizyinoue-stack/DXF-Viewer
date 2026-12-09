@@ -42,7 +42,7 @@ var shapeToolState={drawing:false,tool:null,start:null,cur:null};
 // 事前に全ファイル検索して確認済みの新規値のみを使う。
 // V2_108: 雲印(cloud)を図形ツールに追加。既存のcurrentTool値と衝突しないことを
 // 確認済みの新規値'cloud'を使う。
-function _isShapeTool(t){return t==='rect'||t==='arrow'||t==='circle'||t==='ellipse'||t==='cloud'||t==='hvline';}
+function _isShapeTool(t){return t==='rect'||t==='arrow'||t==='circle'||t==='ellipse'||t==='cloud'||t==='hvline'||t==='line';}
 
 // ── V3_04: 計測系「状態機械」ツール(IPX/DIM/LP/LL/LLEN/ANG)の一元管理 ──────
 // 改善点1対応: 「サブ窓で文字/図形/なげわが使えない」系の不具合(V3_01〜V3_03)が
@@ -263,6 +263,10 @@ function _shapeBuildPts(tool,p0,p1){
   }
   if(tool==='cloud'){
     return _shapeCloudPts(p0,p1);
+  }
+  if(tool==='line'){
+    // V3_121: 直線。始点→終点をそのまま結ぶ開いた直線(消しゴム判定用に中間点を追加)
+    return _shapeEdgePts(p0,p1,SHAPE_EDGE_SEGMENTS).concat([p1]);
   }
   if(tool==='hvline'){
     // V3_34: 水・鉛線。ドラッグ量の大きい軸へ吸着して横一直線/縦一直線にする(開いた直線。
@@ -1144,7 +1148,7 @@ ov.addEventListener('touchcancel',e=>{
 // 維持する(下のクリックハンドラでこの値を見て「状態リセットをしない」保護を掛けている
 // ため)が、色選択が#measureToolPopupに常時表示されるようになったので、再タップ時に
 // 別ポップアップを開く処理自体は行わない(下のif(_mode==='dim')分岐を参照)
-const _TOOL_COLOR_MODE={sketch:'sketch',hl:'hl',eraser:'eraser',text:'sketch',rect:'sketch',arrow:'sketch',circle:'sketch',ellipse:'sketch',cloud:'sketch',dxdy:'dim',diag:'dim',ll:'dim',lp:'dim',circDim:'dim',radDim:'dim',lineLen:'dim',ang:'dim'}; // V2_63: 角度追加 / V2_80: 文字入力(ペンと同じ色/太さポップアップを流用) / V2_95: 図形ツール(四角・矢印・丸・楕円、ペンと同じ色/太さポップアップを流用) / V2_108: 雲印追加
+const _TOOL_COLOR_MODE={sketch:'sketch',hl:'hl',eraser:'eraser',text:'sketch',rect:'sketch',arrow:'sketch',circle:'sketch',ellipse:'sketch',cloud:'sketch',line:'sketch',dxdy:'dim',diag:'dim',ll:'dim',lp:'dim',circDim:'dim',radDim:'dim',lineLen:'dim',ang:'dim'}; // V2_63: 角度追加 / V2_80: 文字入力(ペンと同じ色/太さポップアップを流用) / V2_95: 図形ツール(四角・矢印・丸・楕円、ペンと同じ色/太さポップアップを流用) / V2_108: 雲印追加
 // V1_205: 計測ツール選択ポップアップ(#measureToolPopup、index.html)用。6つの計測ツールの
 // うちどれかが新たに選択された時、ヘッダーの計測ボタン(#measureCurrentLabel、3段表示の
 // 3段目)に選択中のツール名を表示し、ポップアップを閉じる。すでに選択中のツールの
@@ -1155,11 +1159,11 @@ const _MEASURE_TOOL_LABELS={dxdy:'水・鉛',diag:'斜め',ll:'2線間',lp:'線�
 // と全く同じ役割(選択された図形の名前をヘッダーの図形ボタン下段ラベル(#shapeCurrentLabel)
 // に表示し、ポップアップを閉じる)。currentTool自体は従来通り'rect'/'arrow'/'circle'/
 // 'ellipse'のまま(値は変更しない)なので、_isShapeTool/storage.js/guideMap等は無改修
-const _SHAPE_TOOL_LABELS={rect:'四角',arrow:'矢印',circle:'丸',ellipse:'楕円',cloud:'雲印',hvline:'水・鉛線'}; // V2_108: 雲印追加
+const _SHAPE_TOOL_LABELS={rect:'四角',arrow:'矢印',circle:'丸',ellipse:'楕円',cloud:'雲印',hvline:'水・鉛線',line:'直線'}; // V2_108: 雲印追加
 // V2_96: ヘッダーの図形ボタン(#shapeToggleBtn)を他ツールから押した時に、前回選んで
 // いた図形タイプを直接復元できるよう記憶する(_lastMeasureToolと同じ考え方)。
 // var宣言でグローバル公開(index.htmlの#shapeToggleBtnクリックハンドラが参照するため)
-var _lastShapeTool=(function(){try{var v=localStorage.getItem('dxfLastShapeTool');return ['rect','arrow','circle','ellipse','cloud','hvline'].indexOf(v)>=0?v:null;}catch(e){return null;}})(); // V3_29: 再読込・バージョンアップ後も図形の種類を保持
+var _lastShapeTool=(function(){try{var v=localStorage.getItem('dxfLastShapeTool');return ['rect','arrow','circle','ellipse','cloud','hvline','line'].indexOf(v)>=0?v:null;}catch(e){return null;}})(); // V3_29: 再読込・バージョンアップ後も図形の種類を保持
 // V1_219: 「計測ボタンのアイコンを、選択中の計測ツールのアイコンにしてほしい」との
 // 依頼への対応。ヘッダーの計測ボタン(#measureToolIcon)は従来ずっと定規アイコン固定
 // だったが、計測ツールが選択されている間はそのツール専用のアイコン(下記、
@@ -1213,6 +1217,7 @@ var _SHAPE_TOOL_ICON_INNER={
   arrow:'<line x1="4" y1="19" x2="18" y2="5"/><polyline points="9 5 18 5 18 14"/>',
   circle:'<circle cx="12" cy="12" r="8"/>',
   ellipse:'<ellipse cx="12" cy="12" rx="9" ry="6"/>',
+  line:'<line x1="4" y1="19" x2="20" y2="5"/>',
   hvline:'<line x1="3" y1="18" x2="21" y2="18"/><line x1="6" y1="4" x2="6" y2="14" stroke-dasharray="2,2"/>',
   // V2_108: 雲印。#shapeToolPopup内のボタンと同じ雲の輪郭パス
   cloud:'<path d="M6.5 17c-1.93 0-3.5-1.57-3.5-3.5 0-1.74 1.27-3.18 2.94-3.45C6.2 8.2 7.9 7 9.9 7c1.4 0 2.65.6 3.53 1.55C13.9 8.2 14.44 8 15 8c1.93 0 3.5 1.57 3.5 3.5 0 .16-.01.31-.03.46C19.9 12.3 21 13.6 21 15.1c0 1.6-1.4 3.9-3 3.9H6.5z"/>'
@@ -1354,6 +1359,7 @@ document.querySelectorAll('.tool-btn').forEach(btn=>{
       'arrow':'ドラッグして矢印を描いてください(始点→終点)', // V2_95
       'circle':'ドラッグして丸を描いてください(始点が中心)', // V2_95
       'ellipse':'ドラッグして楕円を描いてください', // V2_95
+      'line':'ドラッグして直線を引いてください(始点→終点)', // V3_121
       'hvline':'ドラッグして水平/鉛直の直線を引いてください(動かした向きに吸着)', // V3_34
       'dxdy':'1点目を選択してください',
       'diag':'1点目を選択してください',
@@ -1589,7 +1595,7 @@ function _ensureCanvasJPFont84(){
 // 専用のcurrentTextLWを基準にする(ペンのcurrentLWとは独立)
 var _editStroke109=null; // V3_109: 文字の編集中はその文字のストローク(新規入力ならnull)
 function _textInputFontPx85(){
-  var _lwRef85=(typeof fitScale!=='undefined'&&fitScale>0)?fitScale:scale;
+  var _lwRef85=_textFitRef(); // V3_122
   return Math.max(10,Math.min(160,Math.round(((_editStroke109?_editStroke109.lw:currentTextLW)||0.6)*20*(scale/_lwRef85))));
 }
 // V2_88: 「文字入力枠を出して画面を拡縮すると文字枠は拡縮についていかないから、
@@ -1854,7 +1860,7 @@ var _selMode103=(function(){try{var v=localStorage.getItem('dxfSelMode103');retu
 var _tbCv103=null;
 // 文字ストロークsのワールド座標の外形(左上が(s.x,s.y)、yは上向き)。描画と同じフォント・大きさで幅を測る
 function _textBBox103(s){
-  var lwRef=(typeof fitScale!=='undefined'&&fitScale>0)?fitScale:scale;
+  var lwRef=_textFitRef(); // V3_122: 文字の大きさ基準(画面表示と同じ)
   var fontPx=Math.max(1,(s.lw||0.6)*20*(scale/lwRef)); // 画面px(dprは掛けない)
   if(!_tbCv103) _tbCv103=document.createElement('canvas').getContext('2d');
   var c=_tbCv103;

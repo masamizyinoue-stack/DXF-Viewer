@@ -2656,11 +2656,13 @@ async function exportPdfMergedHybrid190(pageNums,_opts62){
         var pgDims190=(typeof dims!=='undefined'?dims:[]).filter(function(d){return (d.page||1)===pg190;});
         // 蛍光ペン(下)→寸法(中)→ペン(上)の順で重ねる(exportHybridPDFの重ね順に倣う)
         await _hpDrawImagesPdfLib72(copied190,outDoc190,pgStrokes190,mapper190,degrees190); // V3_107: 貼り付け画像(最背面)
-        _hpDrawTextBgPdfLib64(copied190,pgStrokes190,jpFont190,rgb190,fitRef190,pageH190,mapper190);
+        var textRef190=_textFitRef(vp190.width,vp190.height); // V3_122: 文字の基準=そのページを全体表示した倍率(画面と同じ)
+        _hpDrawTextBgPdfLib64(copied190,pgStrokes190,jpFont190,rgb190,textRef190,pageH190,mapper190);
         _hpDrawStrokesPdfLib190(copied190,pgStrokes190,'hl',fitRef190,pageH190,rgb190,LineCapStyle190,mapper190,LineJoinStyle190);
         _hpDrawDimsPdfLib190(copied190,pgDims190,jpFont190,rgb190,degrees190,pageH190,mapper190);
         _hpDrawStrokesPdfLib190(copied190,pgStrokes190,'pen',fitRef190,pageH190,rgb190,LineCapStyle190,mapper190,LineJoinStyle190);
-        _hpDrawTextStrokesPdfLib190(copied190,pgStrokes190,jpFont190,rgb190,fitRef190,pageH190,mapper190,degrees190);
+        var restText123=await _hpDrawTextImgPdfLib123(copied190,outDoc190,pgStrokes190,textRef190,mapper190,degrees190); // V3_123: 画面と同じ字体で貼る
+        _hpDrawTextStrokesPdfLib190(copied190,restText123,jpFont190,rgb190,textRef190,pageH190,mapper190,degrees190);
         // V3_107: 範囲指定の印刷。ワールド座標の矩形を生PDF座標へ変換し、ページの表示範囲(CropBox/MediaBox)を切り詰める
         if(_opts62.rectWorld){
           var _rw62=_opts62.rectWorld, _cs62=[mapper190.pt(_rw62.x1,_rw62.y1),mapper190.pt(_rw62.x2,_rw62.y1),mapper190.pt(_rw62.x2,_rw62.y2),mapper190.pt(_rw62.x1,_rw62.y2)];
@@ -2891,6 +2893,52 @@ async function _hpDrawImagesPdfLib72(page,outDoc,pgStrokes,mapper,degreesFn){
   }
 }
 // V3_107: 文字の白い背景だけを先に描く(手書き線・寸法より下)。書込み(楕円など)が文字の背景に隠れないようにする
+// V3_123: 書き込み文字を画面と同じ字体(s.fontの字体)で測る/描くための補助。
+// 画面のcanvas描画と同じ字体指定(_textFontCssFor)で文字幅を測る(PDF内蔵のNoto Sans JPとは字体が違うため)
+var _hpMeasCtx123=null;
+function _hpMeasureTextW123(line,s,fsPt){
+  try{
+    if(!_hpMeasCtx123) _hpMeasCtx123=document.createElement('canvas').getContext('2d');
+    _hpMeasCtx123.font=_textFontCssFor(s.font,fsPt*50);
+    return _hpMeasCtx123.measureText(line).width/50;
+  }catch(e){ return null; }
+}
+// V3_123: 書き込み文字を、画面と同じ字体のまま高解像度の透明PNGにしてPDFへ貼る(アプリ表示と同じ見た目にする)。
+// 画像にできなかった文字だけ返し、従来のベクター文字(Noto Sans JP)で描く
+async function _hpDrawTextImgPdfLib123(page,outDoc,pgStrokes,textRef,mapper,degreesFn){
+  var rest=[];
+  function P(x,y){ return mapper?mapper.pt(x,y):{x:x,y:y}; }
+  try{ if(typeof _ensureCanvasJPFont84==='function') await _ensureCanvasJPFont84(); }catch(e){}
+  for(var i=0;i<pgStrokes.length;i++){
+    var s=pgStrokes[i];
+    if(!s.isText||!s.text||!s.text.trim()) continue;
+    try{
+      var fsPt=Math.max(1,(s.lw||0.6)*20/textRef);
+      var lines=s.text.split('\n');
+      var bw=0; for(var k=0;k<lines.length;k++){ var w=_hpMeasureTextW123(lines[k],s,fsPt); if(w===null) throw new Error('measure'); if(w>bw)bw=w; }
+      var pad=fsPt*0.2;
+      var wW=bw+pad*2, hW=fsPt*1.2*lines.length+pad*2;
+      var K=Math.min(8,4000/Math.max(wW,hW)); if(K<1) K=1;
+      var cvs=document.createElement('canvas'); cvs.width=Math.max(1,Math.ceil(wW*K)); cvs.height=Math.max(1,Math.ceil(hW*K));
+      var c2=cvs.getContext('2d');
+      c2.font=_textFontCssFor(s.font,fsPt*K);
+      var col=s.color||{r:0,g:0,b:0};
+      c2.fillStyle='rgb('+col.r+','+col.g+','+col.b+')';
+      c2.textBaseline='top';
+      for(var li=0;li<lines.length;li++) c2.fillText(lines[li],pad*K,pad*K+fsPt*1.2*K*li);
+      var url=cvs.toDataURL('image/png');
+      var bin=atob(url.split(',')[1]); var bytes=new Uint8Array(bin.length); for(var b=0;b<bin.length;b++) bytes[b]=bin.charCodeAt(b);
+      var img=await outDoc.embedPng(bytes);
+      var imgW=cvs.width/K, imgH=cvs.height/K;
+      var tlx=s.x-pad, tly=s.y+pad;
+      var bl=P(tlx,tly-imgH), br=P(tlx+imgW,tly-imgH), tl=P(tlx,tly);
+      var wPt=Math.hypot(br.x-bl.x,br.y-bl.y), hPt=Math.hypot(tl.x-bl.x,tl.y-bl.y);
+      var ang=Math.atan2(br.y-bl.y,br.x-bl.x)*180/Math.PI;
+      page.drawImage(img,{x:bl.x,y:bl.y,width:wPt,height:hPt,rotate:degreesFn(ang)});
+    }catch(te){ console.warn('[PDF merge] text image fail',te); rest.push(s); }
+  }
+  return rest;
+}
 function _hpDrawTextBgPdfLib64(page,pgStrokes,jpFont,rgbFn,fitRef,pageH,mapper){
   if(!jpFont) return;
   function P(x,y){ return mapper?mapper.pt(x,y):{x:x,y:y}; }
@@ -2899,8 +2947,8 @@ function _hpDrawTextBgPdfLib64(page,pgStrokes,jpFont,rgbFn,fitRef,pageH,mapper){
     if(!s.isText||!s.bg||!s.text||!s.text.trim()) continue;
     try{
       var fsPt=Math.max(1,(s.lw||0.6)*20/fitRef);
-      var lines=_hpFixChars(s.text).split('\n');
-      var bw=0; for(var k=0;k<lines.length;k++){ var w=jpFont.widthOfTextAtSize(lines[k],fsPt); if(w>bw)bw=w; }
+      var lines=s.text.split('\n'); // V3_123: 画面と同じ字体で幅を測る
+      var bw=0; for(var k=0;k<lines.length;k++){ var w=_hpMeasureTextW123(lines[k],s,fsPt); if(w===null) w=jpFont.widthOfTextAtSize(_hpFixChars(lines[k]),fsPt); if(w>bw)bw=w; }
       var pad=fsPt*0.15;
       var x0=s.x-pad,x1=s.x+bw+pad,yT=s.y+pad,yB=s.y-(fsPt*1.2*(lines.length-1)+fsPt*1.15)-pad;
       var c=[P(x0,yT),P(x1,yT),P(x1,yB),P(x0,yB)];

@@ -515,7 +515,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 /* V2_109: 「1段(1行)に5個横並びにしてほしい」との指摘のため、V2_108の3列(3+2の
    2段)から5列(1段)に変更。5個収まるようボタン幅(.tb-tool-btn)もこのポップアップ
    内だけ少し縮小する(下記#shapeToolPopup .tb-tool-btn参照) */
-#shapeToolPopup .shape-group-btns{display:grid;grid-template-columns:repeat(6,1fr);gap:6px} /* V3_36: 水・鉛線追加で6個を1段に */
+#shapeToolPopup .shape-group-btns{display:grid;grid-template-columns:repeat(7,1fr);gap:6px} /* V3_121: 直線追加で7個 / V3_36: 水・鉛線追加で6個を1段に */
 /* V2_109: 1行5列化に伴い、ボタン幅がポップアップ内に収まるよう縮小(44px→40px)。
    ヘッダー側の.tb-tool-btn(他ツール)には影響しないようこのポップアップ内のみに限定 */
 #shapeToolPopup .tb-tool-btn{width:40px;height:48px}
@@ -1188,6 +1188,8 @@ body.settings-open #settingsPanel{transform:translateX(0)}
       <button class="tb-tool-btn tool-btn" data-tool="cloud" title="雲印"><span class="tb-tool-label">雲印</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 17c-1.93 0-3.5-1.57-3.5-3.5 0-1.74 1.27-3.18 2.94-3.45C6.2 8.2 7.9 7 9.9 7c1.4 0 2.65.6 3.53 1.55C13.9 8.2 14.44 8 15 8c1.93 0 3.5 1.57 3.5 3.5 0 .16-.01.31-.03.46C19.9 12.3 21 13.6 21 15.1c0 1.6-1.4 3.9-3 3.9H6.5z"/></svg></button>
       <!-- V3_34: 水・鉛線(横一直線/縦一直線) -->
       <button class="tb-tool-btn tool-btn" data-tool="hvline" title="水・鉛線（水平/鉛直の直線）"><span class="tb-tool-label">水・鉛線</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="18" x2="21" y2="18"/><line x1="6" y1="4" x2="6" y2="14" stroke-dasharray="2,2"/></svg></button>
+      <!-- V3_121: 直線(始点→終点をそのまま結ぶ) -->
+      <button class="tb-tool-btn tool-btn" data-tool="line" title="直線"><span class="tb-tool-label">直線</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="19" x2="20" y2="5"/></svg></button>
     </div>
   </div>
   <!-- V2_97: 「図形ポップアップの中で色・太さも選びたい」との要望への対応。
@@ -1885,7 +1887,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <!-- V0_148.1: 全ローカルJSに ?v= を付与（バージョンアップ時にSafari/PWAが旧JSキャッシュを使い
      新HTMLと混在して計測不能等が起きるバグの修正。以後のバージョンアップでは必ずv=も更新すること） -->
 <script src="layer.js?v=257"></script>
-<script src="viewer.js?v=262"></script>
+<script src="viewer.js?v=263"></script>
 <script src="utils.js?v=257"></script>
 <script src="ui.js?v=257"></script>
 <script src="dialog.js?v=257"></script>
@@ -1901,20 +1903,20 @@ body.settings-open #settingsPanel{transform:translateX(0)}
      ここでの先読みは不要と判断し削除した。HD-PDF書出機能自体は_loadJPFont()により
      初回書出時に読み込まれるため変更なし(exportPdfMergedHybrid190側は元々_loadJPFont()を
      呼んでいなかったため、こちらもV2_57で呼ぶよう修正済み。export.js側のコメント参照) -->
-<script src="export.js?v=266"></script>
-<script src="tool.js?v=270"></script>
+<script src="export.js?v=268"></script>
+<script src="tool.js?v=272"></script>
 <script src="verify.js?v=257"></script>
 <!-- V1_195: SHXストローク文字認識(独立モジュール)。参照グリフデータ→認識エンジンの順で読む -->
 <script src="shxGlyphs.js?v=257"></script>
 <script src="stroke-text.js?v=257"></script>
 <!-- V1_78: PC(マウス・キーボード)向けの追加機能。iPadのタッチ/Apple Pencil操作には
      影響しない「追加のみ」の実装（詳細はpc.js冒頭コメント参照） -->
-<script src="pc.js?v=277"></script>
+<script src="pc.js?v=278"></script>
 <!-- V1_01: 図面ごとの注記(strokes/dims)をSupabaseへ自動保存・自動復元するための追加 -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V3_120';
+const APP_VERSION = 'V3_123';
 
 // =========================================================
 // グローバル状態
@@ -2033,6 +2035,7 @@ function drawAnnotation(targetCtx, strokeFilter, noClear) {
   // V0_87: ズーム比例lineWidth。fitScale基準でscaleに追従→DXF内容と同じ比率で拡縮。
   // lwRef=0防止。fitScaleが未設定(=1)の場合も安全に動作。
   var lwRef = (typeof fitScale !== 'undefined' && fitScale > 0) ? fitScale : scale;
+  var _txtRef122 = _textFitRef(); // V3_122: 文字だけは毎回求めた全体表示倍率を基準にする
   if(!noClear) atc.clearRect(0, 0, atc.canvas.width, atc.canvas.height);
   // 座標・lineWidth 両方ともscaleに追従（DXF内容と同じ比率で拡縮）
   function physX(wx){ return (wx * scale + tx) * dpr; }
@@ -2061,7 +2064,7 @@ function drawAnnotation(targetCtx, strokeFilter, noClear) {
       var sb=strokes[bi64];
       if(!sb.isText||!sb.bg||(sb.page||1)!==_curPg65) continue;
       var bx64=physX(sb.x), by64=physY(sb.y);
-      var bf64=Math.max(dpr,(sb.lw||0.6)*20*(scale/lwRef)*dpr*PS);
+      var bf64=Math.max(dpr,(sb.lw||0.6)*20*(scale/_txtRef122)*dpr*PS);
       // V3_108: 文字の左上だけでなく文字の範囲全体で画面外判定(拡大すると起点が画面外でも文字が見えるのに消える不具合の修正)
       var _bl108=(sb.text||'').split('\n'), _bm108=0; _bl108.forEach(function(q){ if(q.length>_bm108)_bm108=q.length; });
       if(bx64+_bm108*bf64*1.1<-_mgPx||bx64>_cwPx+_mgPx||by64+_bl108.length*bf64*1.3<-_mgPx||by64>_chPx+_mgPx) continue;
@@ -2084,7 +2087,7 @@ function drawAnnotation(targetCtx, strokeFilter, noClear) {
       if((s.page||1)!==_curPg65) continue;
       if(strokeFilter==='hl') continue;
       var _tpx80=physX(s.x), _tpy80=physY(s.y);
-      var _tFontPx80=Math.max(dpr,(s.lw||0.6)*20*(scale/lwRef)*dpr*PS);
+      var _tFontPx80=Math.max(dpr,(s.lw||0.6)*20*(scale/_txtRef122)*dpr*PS);
       var _tl108=(s.text||'').split('\n'), _tm108=0; _tl108.forEach(function(q){ if(q.length>_tm108)_tm108=q.length; }); // V3_108: 範囲全体で画面外判定
       if(_tpx80+_tm108*_tFontPx80*1.1<-_mgPx||_tpx80>_cwPx+_mgPx||_tpy80+_tl108.length*_tFontPx80*1.3<-_mgPx||_tpy80>_chPx+_mgPx) continue;  // V2_81: 線幅と同じ最小1pxに統一(下限8pxで急に大きさが変わる不具合を修正)
       atc.save();
@@ -3928,7 +3931,7 @@ document.getElementById('measureToggleBtn').addEventListener('click',function(e)
 // ポップアップが開く挙動)に倣い、既に図形ツールが選択中の状態でこのボタンを押すと
 // (＝実質的な「再タップ」)ポップアップが開いて図形の種類を選び直せる
 function _closeShapeToolPopup(){ _closeToolPopupById('shapeToolPopup'); }
-var _SHAPE_TOOLS_96=['rect','arrow','circle','ellipse','cloud','hvline']; // V2_108: 雲印追加
+var _SHAPE_TOOLS_96=['rect','arrow','circle','ellipse','cloud','hvline','line']; // V2_108: 雲印追加
 document.getElementById('shapeToggleBtn').addEventListener('click',function(e){
   var popup=document.getElementById('shapeToolPopup');
   if(!popup) return;
