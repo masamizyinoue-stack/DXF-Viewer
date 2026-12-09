@@ -1107,6 +1107,11 @@ body.settings-open #settingsPanel{transform:translateX(0)}
        依頼への対応。計算機ボタン自体は元の位置(検索群の手前)から移動しただけで、
        中身(id="calcBtn"、枠色・アイコン等)は一切変更していない -->
   <div class="tb-sep"></div>
+  <!-- V3_124: キャプチャ(テスト版)。画面/ウィンドウを選んで範囲を切り抜き、1ページのPDFとして新規タブで開く(PCのChrome向け) -->
+  <button class="tb-btn" id="captureBtn124" title="画面キャプチャ→新規PDFタブ" style="border:2px solid #14a3b8">
+  <span class="tb-tool-label" style="font-size:8px;letter-spacing:-.5px;white-space:nowrap;">キャプチャ</span>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3"/><path d="M16 4h3a1 1 0 0 1 1 1v3"/><path d="M20 16v3a1 1 0 0 1-1 1h-3"/><path d="M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3"/></svg>
+</button>
   <button class="tb-btn" id="calcBtn" title="計算機" style="border:2px solid #8b5a2b"> <!-- V0_158: 計算機ボタン（M_Viewer仕様） / V1_54: 茶色枠 -->
   <span class="tb-tool-label">計算機</span>
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="11" x2="8" y2="11.01"/><line x1="12" y1="11" x2="12" y2="11.01"/><line x1="16" y1="11" x2="16" y2="11.01"/><line x1="8" y1="15" x2="8" y2="15.01"/><line x1="12" y1="15" x2="12" y2="15.01"/><line x1="16" y1="15" x2="16" y2="15.01"/><line x1="8" y1="19" x2="8" y2="19.01"/><line x1="12" y1="19" x2="12" y2="19.01"/><line x1="16" y1="19" x2="16" y2="19.01"/></svg>
@@ -1916,7 +1921,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V3_123';
+const APP_VERSION = 'V3_129';
 
 // =========================================================
 // グローバル状態
@@ -10781,6 +10786,147 @@ function _dimTextDragUp(){
 })();
 // =========================================================
 // V0_110: 音声入力 
+</script>
+
+<script>
+/* V3_125: キャプチャ。①案内ダイアログ(撮る/3秒後に撮る) → ②Chromeで画面/ウィンドウを選ぶ → ③範囲をドラッグ(離すと確定) → ④1ページPDFを新規タブで開く */
+(function(){
+  var btn=document.getElementById('captureBtn124'); if(!btn) return;
+  var busy=false;
+  function pad2(n){return (n<10?'0':'')+n;}
+  function nowName(){var d=new Date();return 'キャプチャ_'+d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())+'_'+pad2(d.getHours())+'-'+pad2(d.getMinutes())+'-'+pad2(d.getSeconds())+'.pdf';}
+  function el(tag,css,txt){var e=document.createElement(tag); if(css)e.style.cssText=css; if(txt!=null)e.textContent=txt; return e;}
+  var BTN='background:#14a3b8;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-size:15px;font-weight:bold;cursor:pointer;';
+  // ① 案内ダイアログ。Promise<{delay:boolean}|null>
+  function askStart(){
+    return new Promise(function(resolve){
+      var ov=el('div','position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;');
+      var box=el('div','background:#1b2433;color:#fff;border:2px solid #14a3b8;border-radius:14px;padding:20px 24px;width:min(460px,92vw);font-size:14px;line-height:1.7;');
+      box.appendChild(el('div','font-size:18px;font-weight:bold;margin-bottom:10px;color:#4fd1e6;','画面キャプチャ'));
+      [['①','「撮る」を押すと、Chromeの画面が出ます。撮りたい画面(またはウィンドウ)を選んで「共有」を押します'],
+       ['②','撮りたい範囲をドラッグします。マウスを離すと確定します'],
+       ['③','新しいPDFタブで開きます。そのまま文字などを書き込めます']].forEach(function(s){
+        var row=el('div','display:flex;gap:8px;margin:4px 0;'); row.appendChild(el('span','color:#4fd1e6;font-weight:bold;',s[0])); row.appendChild(el('span','',s[1])); box.appendChild(row);
+      });
+      var lab=el('label','display:flex;gap:8px;align-items:center;margin:12px 0 4px;cursor:pointer;');
+      var ck=document.createElement('input'); ck.type='checkbox'; lab.appendChild(ck); lab.appendChild(el('span','','3秒後に撮る(メニューを開いた状態などを撮るとき)'));
+      box.appendChild(lab);
+      var row2=el('div','display:flex;gap:10px;justify-content:flex-end;margin-top:14px;');
+      var ng=el('button',BTN+'background:#555;','キャンセル'), ok=el('button',BTN,'撮る');
+      row2.appendChild(ng); row2.appendChild(ok); box.appendChild(row2); ov.appendChild(box); document.body.appendChild(ov);
+      function done(v){document.removeEventListener('keydown',kd,true);ov.remove();resolve(v);}
+      function kd(e){ if(e.key==='Enter'){e.preventDefault();e.stopPropagation();done({delay:ck.checked});} else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done(null);} }
+      document.addEventListener('keydown',kd,true);
+      ok.onclick=function(){done({delay:ck.checked});}; ng.onclick=function(){done(null);};
+      setTimeout(function(){try{ok.focus();}catch(_){}},0);
+    });
+  }
+  // ② 1コマ取り込み(画面共有APIで選んだ画面/ウィンドウ)。delay=true なら共有開始後3秒カウントしてから撮る
+  async function grabFrame(delay){
+    var stream=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'monitor',width:{ideal:3840},height:{ideal:2160}},audio:false}); // V3_128: 解像度の上限を4K(3840×2160)まで引き上げる
+    var cd=null;
+    try{
+      var v=document.createElement('video'); v.srcObject=stream; v.muted=true; v.playsInline=true;
+      await v.play();
+      await new Promise(function(r){ if(v.videoWidth>0) r(); else v.onloadedmetadata=function(){r();}; });
+      if(delay){
+        for(var i=3;i>=1;i--){ if(typeof showGuide==='function') showGuide('キャプチャまで '+i+' 秒…(撮りたい画面を表示してください)',1100); await new Promise(function(r){setTimeout(r,1000);}); }
+        await new Promise(function(r){setTimeout(r,200);}); // ガイド表示が消えるのを待つ
+      } else await new Promise(function(r){ setTimeout(r,250); }); // 共有開始直後の黒フレーム対策
+      // V3_128: 高解像度では最初のフレームが届くまで時間がかかるため、実際の映像フレームが来るまで待つ(最大2秒)
+      if(v.requestVideoFrameCallback){ await new Promise(function(r){ var d=false; function f(){ if(!d){d=true;r();} } v.requestVideoFrameCallback(f); setTimeout(f,2000); }); await new Promise(function(r){setTimeout(r,150);}); }
+      var c=document.createElement('canvas'); c.width=v.videoWidth; c.height=v.videoHeight;
+      var cx=c.getContext('2d'); cx.imageSmoothingEnabled=false; cx.drawImage(v,0,0);
+      return c;
+    } finally { stream.getTracks().forEach(function(t){t.stop();}); }
+  }
+  // ③ 範囲選択(全面オーバーレイ)。離すと確定 / Esc・右クリック=中止 / 何も選ばずEnter=全体
+  function pickRect(src){
+    return new Promise(function(resolve){
+      var ov=el('div','position:fixed;inset:0;z-index:100000;background:#0a0f18;display:flex;align-items:center;justify-content:center;user-select:none;touch-action:none;box-shadow:inset 0 0 0 4px #14a3b8;padding-top:48px;box-sizing:border-box;'); // V3_129: 操作バーの分だけ上を空け、画像に重ならないようにする
+      var wrap=el('div','position:relative;line-height:0;cursor:crosshair;');
+      var vw=window.innerWidth-8, vh=window.innerHeight-8-48;
+      var k=Math.min(vw/src.width,vh/src.height,1);
+      var dw=Math.floor(src.width*k), dh=Math.floor(src.height*k);
+      var img=document.createElement('canvas'); img.width=src.width; img.height=src.height; img.getContext('2d').drawImage(src,0,0);
+      img.style.cssText='width:'+dw+'px;height:'+dh+'px;display:block;';
+      var dim=el('div','position:absolute;inset:0;background:rgba(0,0,0,.5);pointer-events:none;');
+      var sel=el('div','position:absolute;border:2px solid #00aaff;box-shadow:0 0 0 9999px rgba(0,0,0,.5);display:none;pointer-events:none;');
+      var lab=el('div','position:absolute;background:rgba(0,0,0,.8);color:#fff;font-size:13px;line-height:1.5;padding:1px 6px;display:none;pointer-events:none;white-space:nowrap;');
+      wrap.appendChild(img); wrap.appendChild(dim); wrap.appendChild(sel); wrap.appendChild(lab); ov.appendChild(wrap);
+      var bar=el('div','position:fixed;top:8px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.85);color:#fff;border:1px solid #14a3b8;border-radius:8px;padding:4px 12px;font-size:14px;font-weight:bold;display:flex;gap:12px;align-items:center;line-height:1.3;white-space:nowrap;');
+      bar.appendChild(el('span','','ドラッグで範囲を選択(離すと確定)'));
+      bar.appendChild(el('span','font-size:12px;font-weight:normal;color:#bcd;','Esc/右クリック=中止　Enter=全体'));
+      bar.appendChild(el('span','font-size:12px;font-weight:normal;color:#7fe0ee;','取り込み '+src.width+'×'+src.height+'px'));
+      var SEL='background:#222;color:#fff;border:1px solid #14a3b8;border-radius:6px;padding:2px 4px;font-size:12px;';
+      function mk(label,opts,key,def){ var w=el('label','font-size:13px;font-weight:normal;display:flex;gap:4px;align-items:center;'); w.appendChild(el('span','color:#bcd;',label)); var s=document.createElement('select'); s.style.cssText=SEL; opts.forEach(function(o){var op=document.createElement('option');op.value=o;op.textContent=o;s.appendChild(op);}); var v=def; try{v=localStorage.getItem(key)||def;}catch(_){} s.value=opts.indexOf(v)>=0?v:def; s.onchange=function(){try{localStorage.setItem(key,s.value);}catch(_){}}; s.addEventListener('pointerdown',function(e){e.stopPropagation();}); w.appendChild(s); bar.appendChild(w); return s; }
+      var selPaper=mk('用紙',['A4','A3','画像に合わせる'],'capPaper126','A4');
+      var selOri=mk('向き',['自動','縦','横'],'capOri126','自動');
+      var all=el('button',BTN+'padding:3px 10px;font-size:12px;','全体を撮る'), ng=el('button',BTN+'padding:3px 10px;font-size:12px;background:#555;','中止');
+      bar.appendChild(all); bar.appendChild(ng); ov.appendChild(bar);
+      document.body.appendChild(ov);
+      var x0=0,y0=0,rect=null,drag=false,s=src.width/dw;
+      function pos(e){var r=wrap.getBoundingClientRect();return {x:Math.max(0,Math.min(dw,e.clientX-r.left)),y:Math.max(0,Math.min(dh,e.clientY-r.top))};}
+      function reset(){rect=null;sel.style.display='none';lab.style.display='none';dim.style.display='block';}
+      function done(r){document.removeEventListener('keydown',kd,true);ov.remove(); if(r){r.paper=selPaper.value;r.ori=selOri.value;} resolve(r);}
+      function whole(){done({x:0,y:0,w:src.width,h:src.height});}
+      function fin(){ if(!rect) return; done({x:Math.round(rect.l*s),y:Math.round(rect.t*s),w:Math.max(1,Math.round(rect.w*s)),h:Math.max(1,Math.round(rect.h*s))}); }
+      wrap.addEventListener('pointerdown',function(e){
+        if(e.button===2){e.preventDefault();done(null);return;}
+        if(e.button!==0) return;
+        drag=true;var p=pos(e);x0=p.x;y0=p.y;reset();try{wrap.setPointerCapture(e.pointerId);}catch(_){}e.preventDefault();
+      });
+      wrap.addEventListener('pointermove',function(e){
+        if(!drag)return;var p=pos(e);var l=Math.min(x0,p.x),t=Math.min(y0,p.y),w=Math.abs(p.x-x0),h=Math.abs(p.y-y0);
+        rect={l:l,t:t,w:w,h:h};dim.style.display='none';
+        sel.style.display='block';sel.style.left=l+'px';sel.style.top=t+'px';sel.style.width=w+'px';sel.style.height=h+'px';
+        lab.textContent=Math.round(w*s)+' × '+Math.round(h*s); lab.style.display='block'; lab.style.left=l+'px'; lab.style.top=(t>24?t-24:t+h+2)+'px';
+      });
+      wrap.addEventListener('pointerup',function(){ if(!drag) return; drag=false; if(rect&&rect.w>5&&rect.h>5) fin(); else reset(); });
+      wrap.addEventListener('contextmenu',function(e){e.preventDefault();});
+      function kd(e){ if(e.key==='Enter'){e.preventDefault();e.stopPropagation();whole();} else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done(null);} }
+      document.addEventListener('keydown',kd,true);
+      all.onclick=whole; ng.onclick=function(){done(null);};
+      window.__cap124={confirm:fin,whole:whole,setRect:function(r){rect={l:r.l,t:r.t,w:r.w,h:r.h};},scale:s};
+    });
+  }
+  // ④ 切り抜き画像→1ページPDF(ページ寸法=画像px×0.75pt=等倍)→新規PDFタブ→文字ツール
+  async function openAsPdfTab(src,r){
+    var c=document.createElement('canvas'); c.width=r.w; c.height=r.h;
+    c.getContext('2d').drawImage(src,r.x,r.y,r.w,r.h,0,0,r.w,r.h);
+    var url=c.toDataURL('image/png'); var bin=atob(url.split(',')[1]); var bytes=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+    var pd=await PDFLib.PDFDocument.create(); var im=await pd.embedPng(bytes);
+    var PS={'A4':[595.28,841.89],'A3':[841.89,1190.55]}[r.paper];
+    if(!PS){ // 画像に合わせる: 画像px×0.75pt(等倍)
+      var W0=r.w*0.75,H0=r.h*0.75; pd.addPage([W0,H0]).drawImage(im,{x:0,y:0,width:W0,height:H0});
+    } else {
+      var land=(r.ori==='横')||(r.ori!=='縦'&&r.w>r.h);
+      var PW=land?PS[1]:PS[0], PH=land?PS[0]:PS[1], M=28.35; // 余白10mm
+      var k=Math.min((PW-2*M)/r.w,(PH-2*M)/r.h), dw=r.w*k, dh=r.h*k;
+      pd.addPage([PW,PH]).drawImage(im,{x:(PW-dw)/2,y:(PH-dh)/2,width:dw,height:dh});
+    }
+    var out=await pd.save(); var buf=out.buffer.slice(out.byteOffset,out.byteOffset+out.byteLength);
+    var name=nowName();
+    try{ saveFile(buf,_fileKey(name,buf.byteLength)); }catch(e){ console.warn('[capture] saveFile',e); }
+    await openDxfFromDb(name,buf,null,null,1);
+    var tb=document.querySelector('.tool-btn[data-tool="text"]'); if(tb&&currentTool!=='text') tb.click(); // V3_127: 既に文字ツールの時にもう一度押すと設定ポップアップが開くため、未選択の時だけ押す
+    showGuide('キャプチャを新しいPDFタブで開きました。文字を書き込めます',3000);
+  }
+  async function run(ev){
+    if(busy) return; busy=true;
+    try{
+      if(!(navigator.mediaDevices&&navigator.mediaDevices.getDisplayMedia)){ showGuide('この端末では画面キャプチャが使えません(PCのChromeで使ってください)',3500); return; }
+      if(typeof PDFLib==='undefined'){ showGuide('pdf-libが読み込まれていません',2500); return; }
+      var src;
+      try{ src=await grabFrame(!!(ev&&ev.shiftKey)); }catch(e){ if(e&&e.name!=='NotAllowedError'&&e.name!=='AbortError') showGuide('キャプチャに失敗しました: '+(e.message||e),3500); return; }
+      var r=await pickRect(src); if(!r) return;
+      await openAsPdfTab(src,r);
+    }catch(e){ console.error('[capture]',e); showGuide('キャプチャに失敗しました: '+(e.message||e),3500); }
+    finally{ busy=false; }
+  }
+  btn.addEventListener('click',run); btn.title='画面キャプチャ→新規PDFタブ(Shiftを押しながらクリック=3秒後に撮る)';
+  window._captureRun124=run; window._captureOpen124=async function(src,r){ await openAsPdfTab(src,r); }; // テスト用
+})();
 </script>
 </body>
 </html>
