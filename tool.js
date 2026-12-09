@@ -136,7 +136,7 @@ function _shapeEdgePts(a,b,segs){ // aから始まりb手前まで(bは含まな
 // 併せて、矢尻の開き角度も27度→32度に広げ(25-30度の目安よりやや広めにして
 // 実物の矢印らしい"末広がり"を強調)、長さ上限を軸長の50%に制限して矢印全体が
 // 短すぎる場合に矢尻だけが軸より長くなる逆転現象も防止する。
-function _shapeArrowPts(p0,p1,lwWorld){
+function _shapeArrowPts(p0,p1,lwWorld,headScale){ // V4_07: headScale=矢尻の大きさの倍率(省略=1。引出線は0.5)
   var dx=p1.x-p0.x,dy=p1.y-p0.y;
   var len=Math.hypot(dx,dy);
   if(len<1e-9) return[{x:p0.x,y:p0.y},{x:p1.x,y:p1.y}];
@@ -157,6 +157,7 @@ function _shapeArrowPts(p0,p1,lwWorld){
   // ただし矢印が短すぎて矢尻が軸より長くなる逆転だけは防ぐため、軸長の50%を上限にする
   var _lwRef106=(typeof fitScale!=='undefined'&&fitScale>0)?fitScale:((typeof scale!=='undefined'&&scale>0)?scale:1);
   var headLen=10/_lwRef106+lwWorld*8;
+  if(headScale>0) headLen*=headScale;
   headLen=Math.min(headLen, len*0.5);
   var headAng=32*Math.PI/180; // 32度程度(V2_96までの27度からやや広げ、末広がりの矢印らしさを強調)
   var leftAng=ang+Math.PI-headAng,rightAng=ang+Math.PI+headAng;
@@ -578,6 +579,8 @@ function handlePointerDown(sx,sy,isPenInput){
 // =========================================================
 function handlePointerMove(sx,sy,isPenInput){
   if(typeof currentTool==='undefined') return; // V4_01: 起動直後(index.html内の初期化より前)のポインタ操作で ReferenceError が出ないようにする
+  // V4_10: 引出線の「指す位置」を決めた後、文字の位置を選ぶ間は、カーソルに合わせて引出線のプレビューを随時更新する
+  if(currentTool==='text'&&window._textLeaderOn&&window._leaderTgt104){ window._leaderHover104={sx:sx,sy:sy}; scheduleOverlay(); }
   // V3_04: IPX/DIM/LP/LL/LLEN/ANGのactive判定を一本化(_activeMeasureTool)。
   if(window.IPX&&window.IPX.active){window.IPX.handleMove(sx,sy);return;}
   if(typeof _dimTextDrag!=='undefined'&&_dimTextDrag&&typeof _dimTextDragMove==='function'&&_dimTextDragMove(sx,sy)) return; // V0_102
@@ -687,6 +690,13 @@ function handlePointerUp(sx,sy,isPenInput){
 // =========================================================
 // 消しゴム処理
 // =========================================================
+// V4_09: 引出線つき文字の本体(文字)が無くなったら、同じldIdのアンダーライン+矢印も一緒に消す
+function _ldCleanOrphans109(){
+  var have={}, n=0;
+  for(var i=0;i<strokes.length;i++){ var s=strokes[i]; if(s.isText&&s.ldId) have[s.ldId]=1; }
+  var keep=strokes.filter(function(s){ return s.isText||!s.ldId||have[s.ldId]; });
+  if(keep.length!==strokes.length){ strokes=keep; if(typeof openFiles!=='undefined'&&currentFileIdx>=0&&openFiles[currentFileIdx]) openFiles[currentFileIdx].strokes=strokes; }
+}
 function eraseAt(wx,wy){
   const r=ERASER_RADIUS_PX/scale;
   // V1_65: 現在表示中のページ(_curPage())のstrokes/dimsのみを消しゴム対象にする。
@@ -696,6 +706,7 @@ function eraseAt(wx,wy){
   // 従来のs.pts.some(...)のままだとここでクラッシュしていた。文字は自身の座標
   // (s.x,s.y)が消しゴム半径内かどうかで判定するよう分岐を追加した
   strokes=strokes.filter(s=>(s.page||1)!==cur||(s.pts?!s.pts.some(p=>Math.hypot(p.x-wx,p.y-wy)<r):Math.hypot(s.x-wx,s.y-wy)>=r));
+  _ldCleanOrphans109(); // V4_09
   dims=dims.filter(d=>(d.page||1)!==cur||Math.hypot(d.tx-wx,d.ty-wy)>=r);
   // V0_140: filter後は新配列になるためopenFiles[]に明示同期
   if(typeof openFiles!=='undefined'&&currentFileIdx>=0&&openFiles[currentFileIdx]){
@@ -1647,6 +1658,29 @@ function _syncTextInputBoxPosition88(){
     inp.style.height=inp.scrollHeight+'px';
   }
 }
+// V4_06: 引出線のpts。文字の下にアンダーライン(文字の幅いっぱい)を引き、そのアンダーラインの
+// 指す位置に近い側の端から指す位置へ矢印を引く(1本のつながった線)。指す位置が文字の枠内ならnull
+function _ldBuildPts105(ts,tx,ty){
+  var tb=_textBBox103(ts), pad=4/scale;
+  var x0=tb.minX-pad,x1=tb.maxX+pad;
+  if(tx>x0&&tx<x1&&ty>tb.minY-pad&&ty<tb.maxY+pad) return null;
+  // 画面で下側にあたる辺(w2sでyが大きい方)の少し外側をアンダーラインにする
+  var gap=3/scale, botIsMin=(w2s(0,tb.minY)[1]>w2s(0,tb.maxY)[1]);
+  var uy=botIsMin?(tb.minY-gap):(tb.maxY+gap);
+  var near,far;
+  if(Math.abs(tx-x0)<=Math.abs(tx-x1)){ near={x:x0,y:uy}; far={x:x1,y:uy}; } else { near={x:x1,y:uy}; far={x:x0,y:uy}; }
+  var ap=_shapeArrowPts(near,{x:tx,y:ty},null,0.5); // V4_07: 引出線の矢尻は通常の半分
+  if(!ap||ap.length<2) return null;
+  return [far].concat(ap);
+}
+// 文字に紐づく引出線(同じldIdの矢印)を、文字の今の位置・指す位置(lx,ly)から作り直す
+function _ldRebuild105(ts){
+  if(!ts||!ts.ldId||ts.lx==null) return;
+  for(var i=0;i<strokes.length;i++){
+    var a=strokes[i]; if(a===ts||a.isText||a.ldId!==ts.ldId) continue;
+    var p=_ldBuildPts105(ts,ts.lx,ts.ly); if(p) a.pts=p; return;
+  }
+}
 function _openTextInputAt(wx,wy,sx,sy){
   if(_textInputActive) return; // 二重に開かない
   // V3_32: スタンプ選択中は入力欄を開かず、その文字をタップ位置へ直接配置する
@@ -1666,6 +1700,20 @@ function _openTextInputAt(wx,wy,sx,sy){
       }catch(_e113){ console.warn('[calc→text]',_e113); }
     }
     return;
+  }
+  // V4_04: 引出線つき文字。1回目のタップ=指す位置(矢印の先)、2回目のタップ=文字を置く位置
+  var _ld104=null;
+  if(window._textLeaderOn&&typeof _editStroke109!=='undefined'&&!_editStroke109){
+    var _lt=window._leaderTgt104;
+    if(_lt&&(_lt.page!==_curPage()||Date.now()-_lt.t>90000)) { _lt=null; window._leaderTgt104=null; }
+    if(!_lt){
+      window._leaderTgt104={x:wx,y:wy,page:_curPage(),t:Date.now()};
+      _textInputTouchOrigin=false;
+      if(typeof showGuide==='function') showGuide('指す位置を決めました。文字を置く位置をタップしてください',3000);
+      scheduleOverlay();
+      return;
+    }
+    _ld104=_lt; window._leaderTgt104=null; window._leaderHover104=null;
   }
   var _tb79=_textMainEls79(), box=_tb79[0], inp=_tb79[1];
   if(!box||!inp) return;
@@ -1717,7 +1765,7 @@ function _openTextInputAt(wx,wy,sx,sy){
     _closeTextInput();
     if(_es109){ // V3_109: 既存の文字の編集(新規追加はしない)
       if(t&&t.trim()&&t!==_es109.text){
-        snapshot(); _es109.text=t;
+        snapshot(); _es109.text=t; if(_es109.ldId) _ldRebuild105(_es109);
         if(typeof openFiles!=='undefined'&&currentFileIdx>=0&&openFiles[currentFileIdx]){ openFiles[currentFileIdx].strokes=strokes; }
         scheduleOverlay(); doSave();
       }
@@ -1729,6 +1777,18 @@ function _openTextInputAt(wx,wy,sx,sy){
       // V2_102: 文字は専用のcurrentTextColorを保存する(ペンのcurrentColorとは独立)
       // V2_103: 太さ(フォントサイズ)も専用のcurrentTextLWを保存する(ペンのcurrentLWとは独立)
       strokes.push({isText:true,text:t,x:wx,y:wy,color:{...currentTextColor},lw:currentTextLW,page:_curPage(),font:_textFontKind,bg:!!_textBgOn});
+      // V4_05: 引出線の矢印を別ストロークで追加し、文字と同じldIdで紐づける(文字を動かすと指す位置は固定のまま矢印が追従)
+      var _arrow104=null;
+      if(_ld104){
+        try{
+          var _ts104=strokes[strokes.length-1], _ap=_ldBuildPts105(_ts104,_ld104.x,_ld104.y);
+          if(_ap){
+            var _id='ld'+Date.now().toString(36)+Math.floor(Math.random()*1e4).toString(36);
+            _ts104.ldId=_id; _ts104.lx=_ld104.x; _ts104.ly=_ld104.y;
+            _arrow104={pts:_ap,color:{...currentTextColor},lw:currentShapeLW,page:_curPage(),shapeType:'arrow',ldId:_id}; strokes.push(_arrow104);
+          }
+        }catch(_e104){ console.warn('[引出線]',_e104); }
+      }
       if(typeof openFiles!=='undefined'&&currentFileIdx>=0&&openFiles[currentFileIdx]){
         openFiles[currentFileIdx].strokes=strokes;
       }
@@ -1742,7 +1802,7 @@ function _openTextInputAt(wx,wy,sx,sy){
       // サブ窓・別ウィンドウ内での入力は従来どおり(自動選択しない)
       if(_fromEnter102===true&&!_sw102&&!_pip102){
         try{
-          var _ns102=strokes[strokes.length-1];
+          var _ns102=_arrow104?strokes[strokes.length-2]:strokes[strokes.length-1];
           var _lb102=document.querySelector('.tool-btn[data-tool="lasso"]');
           if(_lb102){
             _lb102.click(); // ツール切替(内部で選択状態は初期化される)
@@ -1766,6 +1826,21 @@ function _openTextInputAt(wx,wy,sx,sy){
     // ため、カーソル位置に'\n'を直接挿入する(素のEnterのみ確定として扱う)
     if(e.key==='Enter'&&e.altKey){
       e.preventDefault();
+      // V4_11: 日本語入力(IME)の変換中(未確定の文字がある状態)にAlt+Enterすると、改行を入れたあとIMEが
+      // 未確定の文字をもう一度入れてしまい、前の行の文字が次の行にも重複して入っていた。
+      // 先にIMEの未確定文字を確定させてから(入力欄を一瞬フォーカスし直す)、確定後のカーソル位置に改行を入れる
+      if(_imeComp111||e.isComposing){
+        var _cp111=inp.selectionEnd; _suppressBlur111=true;
+        try{ inp.blur(); inp.focus(); }catch(_e111){}
+        _suppressBlur111=false;
+        setTimeout(function(){
+          if(!_textInputActive) return;
+          var _p=Math.min(Math.max(_cp111,0),inp.value.length);
+          inp.value=inp.value.slice(0,_p)+'\n'+inp.value.slice(_p);
+          inp.selectionStart=inp.selectionEnd=_p+1; autoResize();
+        },0);
+        return;
+      }
       var _s87=inp.selectionStart, _e87=inp.selectionEnd;
       inp.value=inp.value.slice(0,_s87)+'\n'+inp.value.slice(_e87);
       inp.selectionStart=inp.selectionEnd=_s87+1;
@@ -1776,7 +1851,9 @@ function _openTextInputAt(wx,wy,sx,sy){
     else if(e.key==='Escape'){e.preventDefault();_closeTextInput();}
   }
   function onInput(){ autoResize(); }
-  function onBlur(){ commit(); }
+  var _imeComp111=false,_suppressBlur111=false; // V4_11
+  function onBlur(){ if(_suppressBlur111) return; commit(); }
+  function _cs111(){ _imeComp111=true; } function _ce111(){ _imeComp111=false; }
   function _attachFocusAndListeners(){
     if(!_textInputActive) return; // 遅延の間にEscape等で既に閉じられていた場合は何もしない
     try{ if(inp.ownerDocument!==document) inp.ownerDocument.defaultView.focus(); }catch(_e80){} // V3_80: 別ウィンドウ側を操作対象にしてから入力欄へ
@@ -1784,10 +1861,13 @@ function _openTextInputAt(wx,wy,sx,sy){
     inp.addEventListener('keydown',onKey);
     inp.addEventListener('input',onInput);
     inp.addEventListener('blur',onBlur);
+    inp.addEventListener('compositionstart',_cs111);
+    inp.addEventListener('compositionend',_ce111);
     box._cleanup80=function(){
       inp.removeEventListener('keydown',onKey);
       inp.removeEventListener('input',onInput);
       inp.removeEventListener('blur',onBlur);
+      inp.removeEventListener('compositionstart',_cs111); inp.removeEventListener('compositionend',_ce111);
     };
   }
   // V2_92: このオープンがタッチ操作(指/Apple Pencilタップ)由来かどうかを読み取り、
@@ -1904,7 +1984,7 @@ function _lassoPointerDown(wx,wy){
     lassoState.rangeOrig=lassoState.range?{minX:lassoState.range.minX,minY:lassoState.range.minY,maxX:lassoState.range.maxX,maxY:lassoState.range.maxY}:null; // V3_35
     lassoState.dragStart={wx:wx,wy:wy};
     lassoState.dragOrig=lassoState.selected.map(function(s){
-      return s.isText?{s:s,x:s.x,y:s.y}:{s:s,pts:(s.pts||[]).map(function(p){return{x:p.x,y:p.y};})};
+      return s.isText?{s:s,x:s.x,y:s.y,lx:s.lx,ly:s.ly}:{s:s,pts:(s.pts||[]).map(function(p){return{x:p.x,y:p.y};})};
     });
     return;
   }
@@ -1920,7 +2000,14 @@ function _lassoPointerMove(wx,wy){
     var dx=wx-lassoState.dragStart.wx, dy=wy-lassoState.dragStart.wy;
     for(var i=0;i<lassoState.dragOrig.length;i++){
       var o=lassoState.dragOrig[i];
-      if(o.s.isText){ o.s.x=o.x+dx; o.s.y=o.y+dy; }
+      if(o.s.isText){
+        o.s.x=o.x+dx; o.s.y=o.y+dy;
+        // V4_05: 引出線つき文字。矢印も一緒に選んでいれば指す位置も平行移動、文字だけなら指す位置は固定で矢印を作り直す
+        if(o.s.ldId&&o.lx!=null){
+          var _both=lassoState.selected.some(function(q){return !q.isText&&q.ldId===o.s.ldId;});
+          if(_both){ o.s.lx=o.lx+dx; o.s.ly=o.ly+dy; } else { o.s.lx=o.lx; o.s.ly=o.ly; _ldRebuild105(o.s); }
+        }
+      }
       else if(o.s.pts&&o.pts){
         // V2_90: 重要 — 既存のpoint要素(o.s.pts[j])のx/yを直接書き換えてはいけない。
         // snapshot()が作るundo履歴(_cloneStroke80)はpts配列自体は複製するが、配列の
@@ -2084,9 +2171,11 @@ function _lassoPasteAt(wx,wy){
   if(!_lassoClip) { _lassoPasteArmed=false; return; }
   snapshot(); // 貼り付け前のundoチェックポイント
   var dx=wx-_lassoClip.cx, dy=wy-_lassoClip.cy, pg=(typeof _curPage==='function')?_curPage():1, made=[];
+  var _idMap109={};
   _lassoClip.items.forEach(function(it){
     var s=JSON.parse(JSON.stringify(it));
-    if(s.isText){ s.x+=dx; s.y+=dy; }
+    if(s.ldId){ if(!_idMap109[s.ldId]) _idMap109[s.ldId]='ld'+Date.now().toString(36)+Math.floor(Math.random()*1e4).toString(36); s.ldId=_idMap109[s.ldId]; } // V4_09: 貼り付けた引出線は元と別の組にする
+    if(s.isText){ s.x+=dx; s.y+=dy; if(s.lx!=null){ s.lx+=dx; s.ly+=dy; } }
     else (s.pts||[]).forEach(function(p){ p.x+=dx; p.y+=dy; });
     s.page=pg;
     strokes.push(s); made.push(s);
@@ -2121,6 +2210,7 @@ function _lassoDeleteSelected(){
   }
   idxs.sort(function(a,b){return b-a;}); // インデックスの大きい順
   for(var k=0;k<idxs.length;k++){ strokes.splice(idxs[k],1); }
+  _ldCleanOrphans109(); // V4_09: 引出線つき文字を消したらアンダーライン+矢印も消す
   if(typeof openFiles!=='undefined'&&currentFileIdx>=0&&openFiles[currentFileIdx]){
     openFiles[currentFileIdx].strokes=strokes;
   }

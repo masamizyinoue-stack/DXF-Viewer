@@ -1100,7 +1100,12 @@ function checkPerfMode(){
 // PDF出力ともずれないようにする。PDF以外(DXF)は従来通りfitScale。pw/phを渡すとそのページの大きさで求める(書出用)
 function _textFitRef(pw,ph){
   try{
-    if(!(pw>0&&ph>0)&&typeof pdfImage!=='undefined'&&pdfImage&&pdfImage.ww>0&&pdfImage.wh>0){ pw=pdfImage.ww; ph=pdfImage.wh; }
+    if(!(pw>0&&ph>0)&&typeof pdfImage!=='undefined'&&pdfImage){
+      // V4_08: 拡大時の高解像度再描画(タイル)では pdfImage.ww/wh が「表示範囲だけ」の大きさになり、文字の基準がずれて
+      // 拡大縮小で文字の大きさが変わっていた。ページ全体の画像(pdfImage.base)の大きさを基準にする
+      var _pb=pdfImage.base||pdfImage;
+      if(_pb.ww>0&&_pb.wh>0){ pw=_pb.ww; ph=_pb.wh; }
+    }
     if(pw>0&&ph>0&&typeof cv!=='undefined'&&cv&&cv.width>0){
       var dpr=window.devicePixelRatio||1, W=cv.width/dpr, H=cv.height/dpr, m=0.005;
       var s=Math.min(W*(1-2*m)/pw,H*(1-2*m)/ph);

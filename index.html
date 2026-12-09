@@ -1632,6 +1632,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
     <div class="co-label">字体</div>
     <div id="textFontList" style="padding:2px 0"></div>
     <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:14px;color:var(--text);cursor:pointer"><input type="checkbox" id="textBgChk" style="width:18px;height:18px;accent-color:var(--accent)"><span>背景を白で塗る(図面が透けない)</span></label>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:14px;color:var(--text);cursor:pointer"><input type="checkbox" id="textLeaderChk" style="width:18px;height:18px;accent-color:var(--accent)"><span>引出線をつける(①指す位置 ②文字の位置 の順にタップ)</span></label>
   </div>
   <!-- V3_32: 文字スタンプ(よく使う文字の登録)。選ぶと図面タップで直接配置、もう一度押すと解除 -->
   <div class="co-sketch-section" id="coStampSection">
@@ -1892,7 +1893,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <!-- V0_148.1: 全ローカルJSに ?v= を付与（バージョンアップ時にSafari/PWAが旧JSキャッシュを使い
      新HTMLと混在して計測不能等が起きるバグの修正。以後のバージョンアップでは必ずv=も更新すること） -->
 <script src="layer.js?v=257"></script>
-<script src="viewer.js?v=263"></script>
+<script src="viewer.js?v=264"></script>
 <script src="utils.js?v=257"></script>
 <script src="ui.js?v=257"></script>
 <script src="dialog.js?v=257"></script>
@@ -1909,7 +1910,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
      初回書出時に読み込まれるため変更なし(exportPdfMergedHybrid190側は元々_loadJPFont()を
      呼んでいなかったため、こちらもV2_57で呼ぶよう修正済み。export.js側のコメント参照) -->
 <script src="export.js?v=268"></script>
-<script src="tool.js?v=273"></script>
+<script src="tool.js?v=280"></script>
 <script src="verify.js?v=257"></script>
 <!-- V1_195: SHXストローク文字認識(独立モジュール)。参照グリフデータ→認識エンジンの順で読む -->
 <script src="shxGlyphs.js?v=257"></script>
@@ -1921,7 +1922,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_02';
+const APP_VERSION = 'V4_11';
 
 // =========================================================
 // グローバル状態
@@ -2495,6 +2496,26 @@ function drawOverlay(){
       octx.restore();
     }
   }
+  // V4_05: 引出線の「指す位置」を決めた直後に、その位置へ点(マーカー)を表示する
+  try{ var _lt105=window._leaderTgt104; if(_lt105&&window._textLeaderOn&&currentTool==='text'&&_lt105.page===_curPage()){
+    var _lp105=w2s(_lt105.x,_lt105.y);
+    octx.save(); octx.fillStyle='#ff2d2d'; octx.strokeStyle='#fff'; octx.lineWidth=2;
+    octx.beginPath(); octx.arc(_lp105[0],_lp105[1],6,0,Math.PI*2); octx.fill(); octx.stroke();
+    octx.restore();
+    // V4_10: カーソル位置に文字を置いたと仮定した引出線(アンダーライン+矢印)を、指す位置から随時引き直して表示する
+    var _hv=window._leaderHover104;
+    if(_hv){
+      var _hw=s2w(_hv.sx,_hv.sy);
+      var _fk={isText:true,text:'■■■■■■',x:_hw[0],y:_hw[1],lw:currentTextLW,font:_textFontKind};
+      var _pp=_ldBuildPts105(_fk,_lt105.x,_lt105.y);
+      if(_pp){
+        octx.save(); octx.globalAlpha=0.75; octx.strokeStyle='rgb('+currentTextColor.r+','+currentTextColor.g+','+currentTextColor.b+')';
+        octx.lineWidth=Math.max(1,currentShapeLW*(scale/((typeof fitScale==='number'&&fitScale>0)?fitScale:scale))); octx.lineCap='round'; octx.lineJoin='round'; octx.setLineDash([6,4]);
+        octx.beginPath(); for(var _qi=0;_qi<_pp.length;_qi++){ var _q=w2s(_pp[_qi].x,_pp[_qi].y); if(_qi===0)octx.moveTo(_q[0],_q[1]); else octx.lineTo(_q[0],_q[1]); }
+        octx.stroke(); octx.restore();
+      }
+    }
+  } }catch(_e105){}
   // V2_90: なげわ(lasso)ツール — 描画中のプレビュー線、および選択中のバウンディング
   // ボックス。ロジック本体(_lassoPointerDown/Move/Up等)はtool.jsで実装しているため
   // ここでは描画のみを行う(lassoStateはtool.jsでvar宣言されグローバル公開)
@@ -5061,6 +5082,12 @@ function openContextPopup(mode,anchorEl){
   var c=document.getElementById('textBgChk'); if(!c) return;
   c.checked=!!_textBgOn;
   c.addEventListener('change',function(){ _textBgOn=c.checked; try{localStorage.setItem('textBgOn',c.checked?'1':'0');}catch(e){} });
+})();
+(function(){ // V4_04: 引出線つき文字の切替
+  var c=document.getElementById('textLeaderChk'); if(!c) return;
+  try{ window._textLeaderOn=localStorage.getItem('textLeaderOn')==='1'; }catch(e){ window._textLeaderOn=false; }
+  c.checked=!!window._textLeaderOn;
+  c.addEventListener('change',function(){ window._textLeaderOn=c.checked; window._leaderTgt104=null; window._leaderHover104=null; scheduleOverlay(); try{localStorage.setItem('textLeaderOn',c.checked?'1':'0');}catch(e){} });
 })();
 document.getElementById('colorOverlayDoneBtn').addEventListener('click',function(e){
   if(e&&e.stopPropagation) e.stopPropagation();
@@ -10907,7 +10934,20 @@ function _dimTextDragUp(){
 <script>
 // V4_02: ファイルのドラッグ＆ドロップで開く(PDF/DXF/TDF/Excel)
 (function(){
-  var OK=/\.(pdf|dxf|tdf|xlsx|xls|csv)$/i, ov=null, cnt=0;
+  var OK=/\.(pdf|dxf|tdf|xlsx|xls|csv)$/i, IMG=/\.(png|jpe?g|webp|bmp|gif)$/i, ov=null, cnt=0;
+  // V4_03: 画像(PNG等)は等倍の1ページPDFにして新規PDFタブで開く
+  async function openImg(f){
+    var bm=await createImageBitmap(f); var W=bm.width,H=bm.height,k=Math.min(1,4000/Math.max(W,H));
+    var c=document.createElement('canvas'); c.width=Math.round(W*k); c.height=Math.round(H*k);
+    var g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(bm,0,0,c.width,c.height); bm.close&&bm.close();
+    var bin=atob(c.toDataURL('image/png').split(',')[1]); var by=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++)by[i]=bin.charCodeAt(i);
+    var pd=await PDFLib.PDFDocument.create(); var im=await pd.embedPng(by);
+    var pw=c.width*0.75,ph=c.height*0.75; pd.addPage([pw,ph]).drawImage(im,{x:0,y:0,width:pw,height:ph});
+    var out=await pd.save(); var buf=out.buffer.slice(out.byteOffset,out.byteOffset+out.byteLength);
+    var name=f.name.replace(/\.[^.]+$/,'')+'.pdf';
+    try{ saveFile(buf,_fileKey(name,buf.byteLength)); }catch(e){}
+    await openDxfFromDb(name,buf,null,null,1);
+  }
   function hasFiles(e){ var t=e.dataTransfer&&e.dataTransfer.types; return !!t&&Array.prototype.indexOf.call(t,'Files')>=0; }
   function show(on){
     if(on&&!ov){
@@ -10925,11 +10965,15 @@ function _dimTextDragUp(){
     e.preventDefault(); cnt=0; show(false);
     var all=Array.prototype.slice.call(e.dataTransfer.files||[]);
     var fl=all.filter(function(f){return OK.test(f.name);});
-    if(!fl.length){ if(typeof showGuide==='function') showGuide('PDF・DXFファイルをドロップしてください',3000); return; }
+    var imgs=all.filter(function(f){return IMG.test(f.name)||/^image\//.test(f.type);});
+    imgs=imgs.filter(function(f){return fl.indexOf(f)<0;});
+    if(!fl.length&&!imgs.length){ if(typeof showGuide==='function') showGuide('PDF・DXF・画像ファイルをドロップしてください',3000); return; }
     for(var w=0;w<200&&typeof _isOpeningFileBusy!=='undefined'&&_isOpeningFileBusy;w++){ await new Promise(function(r){setTimeout(r,300);}); }
-    var dt=new DataTransfer(); fl.forEach(function(f){dt.items.add(f);});
-    var fi=document.getElementById('file'); fi.files=dt.files; fi.dispatchEvent(new Event('change'));
-    if(fl.length<all.length&&typeof showGuide==='function') showGuide('対応外のファイルは開きませんでした',3000);
+    if(fl.length){ var dt=new DataTransfer(); fl.forEach(function(f){dt.items.add(f);});
+      var fi=document.getElementById('file'); fi.files=dt.files; fi.dispatchEvent(new Event('change'));
+      for(var w3=0;w3<200&&typeof _isOpeningFileBusy!=='undefined'&&_isOpeningFileBusy;w3++){ await new Promise(function(r){setTimeout(r,300);}); } }
+    for(var q=0;q<imgs.length;q++){ try{ await openImg(imgs[q]); }catch(er){ if(typeof showGuide==='function') showGuide('画像を開けませんでした: '+imgs[q].name,4000); } }
+    if(fl.length+imgs.length<all.length&&typeof showGuide==='function') showGuide('対応外のファイルは開きませんでした',3000);
   });
 })();
 </script>
