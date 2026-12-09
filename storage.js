@@ -513,6 +513,14 @@ async function tryRestore(){
           {var _ppcR=document.getElementById('pdfPageCtrl');
           if(_ppcR) _ppcR.style.display=pdfDoc?'':'none';
           if(pdfDoc){var _piR=document.getElementById('pageInfo');if(_piR)_piR.textContent=(pdfPageNum||1)+'/'+pdfDoc.numPages;}}
+          // V4_01: 再起動で復元したPDFは、表示中ページの文字(pdfMoji)が空のままだったため、計算機の文字読込・画面検索が
+          // ページを切り替えるまで効かなかった。タブ切替(switchToFile)と同様に、表示中ページの文字を非同期で再抽出する
+          if(pdfDoc){
+            var _rpd=pdfDoc,_rpn=pdfPageNum||1;
+            _rpd.getPage(_rpn).then(function(pg){return _pdfPageTextItems(pg);}).then(function(items){
+              if(pdfDoc===_rpd&&(pdfPageNum||1)===_rpn){ pdfMoji=items; if(typeof buildSearchIndex==='function') buildSearchIndex(); }
+            }).catch(function(e){console.warn('[pdfMoji再取得(復元)]',e);});
+          }
           updateFileNameDisplay();
           [0,1,2,3,4].forEach(function(i){updateViewmemoState(i);});
           buildLayerModal();

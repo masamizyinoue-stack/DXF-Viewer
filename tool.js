@@ -515,6 +515,7 @@ function getPos(e){const r=ov.getBoundingClientRect();return {x:e.clientX-r.left
 // ポインタダウン処理
 // =========================================================
 function handlePointerDown(sx,sy,isPenInput){
+  if(typeof currentTool==='undefined') return; // V4_01: 起動直後(index.html内の初期化より前)のポインタ操作で ReferenceError が出ないようにする
   // V3_04: IPX/DIM/LP/LL/LLEN/ANGのactive判定を一本化(_activeMeasureTool)。
   // IPXは他の計測ツールへの「点供給」として直接呼ぶ必要があるため呼び分ける。
   { var _hpdMt=_activeMeasureTool(); if(_hpdMt){ if(_hpdMt===window.IPX) _hpdMt.handleDown(sx,sy); return; } }
@@ -576,6 +577,7 @@ function handlePointerDown(sx,sy,isPenInput){
 // ポインタムーブ処理
 // =========================================================
 function handlePointerMove(sx,sy,isPenInput){
+  if(typeof currentTool==='undefined') return; // V4_01: 起動直後(index.html内の初期化より前)のポインタ操作で ReferenceError が出ないようにする
   // V3_04: IPX/DIM/LP/LL/LLEN/ANGのactive判定を一本化(_activeMeasureTool)。
   if(window.IPX&&window.IPX.active){window.IPX.handleMove(sx,sy);return;}
   if(typeof _dimTextDrag!=='undefined'&&_dimTextDrag&&typeof _dimTextDragMove==='function'&&_dimTextDragMove(sx,sy)) return; // V0_102
@@ -623,6 +625,7 @@ function handlePointerMove(sx,sy,isPenInput){
 // ポインタアップ処理
 // =========================================================
 function handlePointerUp(sx,sy,isPenInput){
+  if(typeof currentTool==='undefined') return; // V4_01: 起動直後(index.html内の初期化より前)のポインタ操作で ReferenceError が出ないようにする
   // V3_04: IPX/DIM/LP/LL/LLEN/ANGのactive判定を一本化(_activeMeasureTool)。
   if(window.IPX&&window.IPX.active){window.IPX.handleUp(sx,sy);return;}
   if(typeof _dimTextDragUp==='function'&&_dimTextDragUp()) return; // V0_102

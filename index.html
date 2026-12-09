@@ -1896,7 +1896,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="utils.js?v=257"></script>
 <script src="ui.js?v=257"></script>
 <script src="dialog.js?v=257"></script>
-<script src="storage.js?v=259"></script>
+<script src="storage.js?v=260"></script>
 <!-- V2_57: 「ページを開いてすぐファイルを開くと遅い(特にネットワークが遅いホスティング先で顕著)」
      の対応。このNotoSansJP.js(約3MB、HD-PDF書出でのみ使用するフォントデータ)を他の全スクリプトより
      前で同期読み込みしていたため、ダウンロードが遅い環境ではこのファイル1つのせいで、後続の
@@ -1909,7 +1909,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
      初回書出時に読み込まれるため変更なし(exportPdfMergedHybrid190側は元々_loadJPFont()を
      呼んでいなかったため、こちらもV2_57で呼ぶよう修正済み。export.js側のコメント参照) -->
 <script src="export.js?v=268"></script>
-<script src="tool.js?v=272"></script>
+<script src="tool.js?v=273"></script>
 <script src="verify.js?v=257"></script>
 <!-- V1_195: SHXストローク文字認識(独立モジュール)。参照グリフデータ→認識エンジンの順で読む -->
 <script src="shxGlyphs.js?v=257"></script>
@@ -1921,7 +1921,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V3_129';
+const APP_VERSION = 'V4_02';
 
 // =========================================================
 // グローバル状態
@@ -10797,30 +10797,6 @@ function _dimTextDragUp(){
   function nowName(){var d=new Date();return 'キャプチャ_'+d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())+'_'+pad2(d.getHours())+'-'+pad2(d.getMinutes())+'-'+pad2(d.getSeconds())+'.pdf';}
   function el(tag,css,txt){var e=document.createElement(tag); if(css)e.style.cssText=css; if(txt!=null)e.textContent=txt; return e;}
   var BTN='background:#14a3b8;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-size:15px;font-weight:bold;cursor:pointer;';
-  // ① 案内ダイアログ。Promise<{delay:boolean}|null>
-  function askStart(){
-    return new Promise(function(resolve){
-      var ov=el('div','position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;');
-      var box=el('div','background:#1b2433;color:#fff;border:2px solid #14a3b8;border-radius:14px;padding:20px 24px;width:min(460px,92vw);font-size:14px;line-height:1.7;');
-      box.appendChild(el('div','font-size:18px;font-weight:bold;margin-bottom:10px;color:#4fd1e6;','画面キャプチャ'));
-      [['①','「撮る」を押すと、Chromeの画面が出ます。撮りたい画面(またはウィンドウ)を選んで「共有」を押します'],
-       ['②','撮りたい範囲をドラッグします。マウスを離すと確定します'],
-       ['③','新しいPDFタブで開きます。そのまま文字などを書き込めます']].forEach(function(s){
-        var row=el('div','display:flex;gap:8px;margin:4px 0;'); row.appendChild(el('span','color:#4fd1e6;font-weight:bold;',s[0])); row.appendChild(el('span','',s[1])); box.appendChild(row);
-      });
-      var lab=el('label','display:flex;gap:8px;align-items:center;margin:12px 0 4px;cursor:pointer;');
-      var ck=document.createElement('input'); ck.type='checkbox'; lab.appendChild(ck); lab.appendChild(el('span','','3秒後に撮る(メニューを開いた状態などを撮るとき)'));
-      box.appendChild(lab);
-      var row2=el('div','display:flex;gap:10px;justify-content:flex-end;margin-top:14px;');
-      var ng=el('button',BTN+'background:#555;','キャンセル'), ok=el('button',BTN,'撮る');
-      row2.appendChild(ng); row2.appendChild(ok); box.appendChild(row2); ov.appendChild(box); document.body.appendChild(ov);
-      function done(v){document.removeEventListener('keydown',kd,true);ov.remove();resolve(v);}
-      function kd(e){ if(e.key==='Enter'){e.preventDefault();e.stopPropagation();done({delay:ck.checked});} else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done(null);} }
-      document.addEventListener('keydown',kd,true);
-      ok.onclick=function(){done({delay:ck.checked});}; ng.onclick=function(){done(null);};
-      setTimeout(function(){try{ok.focus();}catch(_){}},0);
-    });
-  }
   // ② 1コマ取り込み(画面共有APIで選んだ画面/ウィンドウ)。delay=true なら共有開始後3秒カウントしてから撮る
   async function grabFrame(delay){
     var stream=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'monitor',width:{ideal:3840},height:{ideal:2160}},audio:false}); // V3_128: 解像度の上限を4K(3840×2160)まで引き上げる
@@ -10926,6 +10902,35 @@ function _dimTextDragUp(){
   }
   btn.addEventListener('click',run); btn.title='画面キャプチャ→新規PDFタブ(Shiftを押しながらクリック=3秒後に撮る)';
   window._captureRun124=run; window._captureOpen124=async function(src,r){ await openAsPdfTab(src,r); }; // テスト用
+})();
+</script>
+<script>
+// V4_02: ファイルのドラッグ＆ドロップで開く(PDF/DXF/TDF/Excel)
+(function(){
+  var OK=/\.(pdf|dxf|tdf|xlsx|xls|csv)$/i, ov=null, cnt=0;
+  function hasFiles(e){ var t=e.dataTransfer&&e.dataTransfer.types; return !!t&&Array.prototype.indexOf.call(t,'Files')>=0; }
+  function show(on){
+    if(on&&!ov){
+      ov=document.createElement('div');
+      ov.style.cssText='position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:rgba(0,120,215,.25);border:4px dashed #00d4ff;box-sizing:border-box;pointer-events:none;font:700 24px sans-serif;color:#fff;text-shadow:0 2px 6px #000';
+      ov.textContent='ここにドロップして開く';
+      document.body.appendChild(ov);
+    } else if(!on&&ov){ ov.remove(); ov=null; }
+  }
+  window.addEventListener('dragenter',function(e){ if(!hasFiles(e))return; e.preventDefault(); cnt++; show(true); });
+  window.addEventListener('dragover',function(e){ if(!hasFiles(e))return; e.preventDefault(); e.dataTransfer.dropEffect='copy'; });
+  window.addEventListener('dragleave',function(e){ if(!hasFiles(e))return; cnt=Math.max(0,cnt-1); if(!cnt)show(false); });
+  window.addEventListener('drop',async function(e){
+    if(!hasFiles(e))return;
+    e.preventDefault(); cnt=0; show(false);
+    var all=Array.prototype.slice.call(e.dataTransfer.files||[]);
+    var fl=all.filter(function(f){return OK.test(f.name);});
+    if(!fl.length){ if(typeof showGuide==='function') showGuide('PDF・DXFファイルをドロップしてください',3000); return; }
+    for(var w=0;w<200&&typeof _isOpeningFileBusy!=='undefined'&&_isOpeningFileBusy;w++){ await new Promise(function(r){setTimeout(r,300);}); }
+    var dt=new DataTransfer(); fl.forEach(function(f){dt.items.add(f);});
+    var fi=document.getElementById('file'); fi.files=dt.files; fi.dispatchEvent(new Event('change'));
+    if(fl.length<all.length&&typeof showGuide==='function') showGuide('対応外のファイルは開きませんでした',3000);
+  });
 })();
 </script>
 </body>
