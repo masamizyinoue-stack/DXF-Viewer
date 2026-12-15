@@ -200,7 +200,7 @@ function doSave(){
           isExcel:!!f.excelWb, excelSheetIdx:f.excelSheetIdx||0, // V1_76
           pdfPageNum:f.pdfPageNum||1, // V0_135: PDFページ番号保存
           pdfRot100:(f.pdfDoc&&f.pdfDoc._rotExtra&&Object.keys(f.pdfDoc._rotExtra).length)?f.pdfDoc._rotExtra:null, // V3_100: ページ回転
-          insetState:f.insetState||null // V1_162: 図面番号欄インセットの位置・倍率・表示ON/OFF
+          insetState:f.insetState||null,locked:!!f.locked // V1_162: 図面番号欄インセットの位置・倍率・表示ON/OFF
         };
       });
       // V0_114: DXFバイナリはIndexedDBへ保存（サイズ制限・容量制限なし）
@@ -396,7 +396,7 @@ async function tryRestore(){
                 hiddenLayersArr:_mf.hiddenLayersArr||[],
                 tx:_mf.tx||0,ty:_mf.ty||0,scale:_mf.scale||1,fitScale:_mf.fitScale||1,
                 fileSize:_mf.fileSize||0,
-                insetState:_mf.insetState||null // V1_162: 図面番号欄インセット
+                insetState:_mf.insetState||null,locked:!!_mf.locked // V1_162: 図面番号欄インセット
               };
               if(_i===_md.currentFileIdx) _activeLocal=_restored.length;
               _restored.push(_fstP);
@@ -429,7 +429,7 @@ async function tryRestore(){
                 hiddenLayersArr:_mf.hiddenLayersArr||[],
                 tx:_mf.tx||0,ty:_mf.ty||0,scale:_mf.scale||1,fitScale:_mf.fitScale||1,
                 fileSize:_mf.fileSize||0,
-                insetState:_mf.insetState||null // V1_162: 図面番号欄インセット
+                insetState:_mf.insetState||null,locked:!!_mf.locked // V1_162: 図面番号欄インセット
               };
               if(_i===_md.currentFileIdx) _activeLocal=_restored.length;
               _restored.push(_fstX);
@@ -453,7 +453,7 @@ async function tryRestore(){
               hiddenLayersArr:_mf.hiddenLayersArr||[],
               tx:_mf.tx||0,ty:_mf.ty||0,scale:_mf.scale||1,fitScale:_mf.fitScale||1,
               fileSize:_mf.fileSize||0,
-              insetState:_mf.insetState||null // V1_162: 図面番号欄インセット
+              insetState:_mf.insetState||null,locked:!!_mf.locked // V1_162: 図面番号欄インセット
             };
             if(_i===_md.currentFileIdx) _activeLocal=_restored.length;
             _restored.push(_fst);

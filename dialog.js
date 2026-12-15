@@ -825,9 +825,11 @@ function _showOpenFilesListMenu(anchorEl){
     var idxs=keys.map(function(k){return openFiles.findIndex(function(x){return x.fileKey===k;});})
       .filter(function(i){return i>=0;})
       .sort(function(a,b){return b-a;});
+    var _lk113=idxs.filter(function(i){return openFiles[i]&&openFiles[i].locked;}).length; // V4_13: ロック中のタブは閉じない
+    idxs=idxs.filter(function(i){return !(openFiles[i]&&openFiles[i].locked);});
     idxs.forEach(function(i){ if(typeof doCloseTab==='function') doCloseTab(i); });
     closeMenu();
-    if(typeof showGuide==='function') showGuide(idxs.length+'件のタブを閉じました',2000);
+    if(typeof showGuide==='function') showGuide(idxs.length+'件のタブを閉じました'+(_lk113?('(ロック中の'+_lk113+'件は閉じていません)'):''),2500);
   };
 
   // V1_182: 選択したfileKey群を、閉じるたびにインデックスがずれても正しく引けるよう

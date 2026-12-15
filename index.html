@@ -790,6 +790,10 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 .tab-item.tab-drop-target{background:#2f4a70;box-shadow:inset 0 0 0 2px var(--accent,#00d4ff)}
 .tab-close{font-size:13px;color:#6b7f99;min-width:24px;min-height:24px;display:flex;align-items:center;justify-content:center;border-radius:4px;border:none;background:transparent;cursor:pointer;padding:0;flex-shrink:0;-webkit-tap-highlight-color:transparent}
 .tab-close:active{background:rgba(255,255,255,.15)}
+.tab-close.disabled{opacity:.25;cursor:not-allowed}
+.tab-lock{font-size:12px;min-width:22px;min-height:24px;display:flex;align-items:center;justify-content:center;border:none;background:transparent;cursor:pointer;padding:0;opacity:.45;filter:grayscale(1)}
+.tab-lock.on{opacity:1;filter:none}
+.tab-item.tab-locked{box-shadow:inset 0 -2px 0 #ffb300}
 
 /* ── V0_158: 計算機（M_Viewer V7.06仕様移植） ── */
 #calc{
@@ -1896,8 +1900,8 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="viewer.js?v=264"></script>
 <script src="utils.js?v=257"></script>
 <script src="ui.js?v=257"></script>
-<script src="dialog.js?v=257"></script>
-<script src="storage.js?v=260"></script>
+<script src="dialog.js?v=258"></script>
+<script src="storage.js?v=261"></script>
 <!-- V2_57: 「ページを開いてすぐファイルを開くと遅い(特にネットワークが遅いホスティング先で顕著)」
      の対応。このNotoSansJP.js(約3MB、HD-PDF書出でのみ使用するフォントデータ)を他の全スクリプトより
      前で同期読み込みしていたため、ダウンロードが遅い環境ではこのファイル1つのせいで、後続の
@@ -1922,7 +1926,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_12';
+const APP_VERSION = 'V4_13';
 
 // =========================================================
 // グローバル状態
@@ -3400,11 +3404,27 @@ function updateFileNavUI(){
       name.className='tab-name'+(idx===_recent1?' tab-recent-1':idx===_recent2?' tab-recent-2':'');
       name.textContent=openFiles[idx].currentFileName||'---';
       name.title=openFiles[idx].currentFileName||'';
+      var _lk113=!!openFiles[idx].locked;
+      // V4_13: ファイルのロック(閉じられなくする)。🔒=ロック中 / 🔓=解除。ロック中は✕を灰色にして閉じられない
+      var lockBtn=document.createElement('button');
+      lockBtn.className='tab-lock'+(_lk113?' on':'');
+      lockBtn.textContent=_lk113?'🔒':'🔓';
+      lockBtn.title=_lk113?'ロック中(押すと解除)':'ロックする(閉じられなくなります)';
+      lockBtn.addEventListener('pointerdown',function(e){e.stopPropagation();});
+      lockBtn.addEventListener('click',function(e){
+        e.stopPropagation();
+        openFiles[idx].locked=!openFiles[idx].locked;
+        if(typeof showGuide==='function') showGuide(openFiles[idx].locked?'ロックしました(閉じられません)':'ロックを解除しました',1500);
+        if(typeof renderTabs==='function') renderTabs(); else if(typeof updateFileNavUI==='function') updateFileNavUI();
+        if(typeof scheduleSave==='function') scheduleSave();
+      });
+      if(_lk113) item.classList.add('tab-locked');
       var close=document.createElement('button');
-      close.className='tab-close';
+      close.className='tab-close'+(_lk113?' disabled':'');
       close.textContent='✕';
       close.addEventListener('click',function(e){e.stopPropagation();if(_isOpeningFileBusy)return;closeTab(idx);}); // V1_40: 読込中は操作不可
       nameRow.appendChild(name);
+      nameRow.appendChild(lockBtn);
       nameRow.appendChild(close);
       item.appendChild(topRow);
       item.appendChild(nameRow);
@@ -3450,7 +3470,9 @@ function _updateTabScrollBtns(){
   window.addEventListener('resize',_updateTabScrollBtns);
 })();
 
+function _tabLockMsg113(){ if(typeof showGuide==='function') showGuide('このファイルはロック中です。鍵を外すと閉じられます',2500); }
 function closeTab(idx){
+  if(openFiles[idx]&&openFiles[idx].locked){ _tabLockMsg113(); return; } // V4_13: ロック中は閉じない
   var fname=openFiles[idx]?openFiles[idx].currentFileName||'このファイル':'このファイル';
   var dlg=document.createElement('div');
   dlg.style.cssText='position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.65)';
@@ -3485,6 +3507,7 @@ function closeTab(idx){
 }
 
 function doCloseTab(idx){
+  if(openFiles[idx]&&openFiles[idx].locked){ _tabLockMsg113(); return false; } // V4_13: すべての閉じる経路の最終ガード
   verify('doCloseTab',{idx:idx,currentFileIdx:currentFileIdx});
   // V0_140: saveCurrentFileState廃止 → viewport状態のみinline同期
   // V1_40: 別タブを閉じる際も現在表示中タブのpdfDoc/pdfImage/pdfPageNumを
