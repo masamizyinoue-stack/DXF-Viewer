@@ -776,6 +776,22 @@ function _showOpenFilesListMenu(anchorEl){
   batchRow.appendChild(batchBackupBtn);
   menu.appendChild(batchRow);
 
+  // V4_14: 一覧の中に出す結果メッセージ(閉じた件数・ロック中で閉じなかった件数)。メニューを閉じるまで残る
+  var noticeEl=document.createElement('div');
+  noticeEl.style.cssText='display:none;margin-top:4px;padding:8px 10px;border-radius:8px;font-size:12px;line-height:1.5;flex-shrink:0;';
+  menu.appendChild(noticeEl);
+  function showNotice(msg,warn){
+    noticeEl.textContent=msg; noticeEl.style.display='block';
+    noticeEl.style.background=warn?'rgba(255,179,0,.18)':'rgba(0,212,255,.15)';
+    noticeEl.style.border='1px solid '+(warn?'#ffb300':'#00d4ff');
+    noticeEl.style.color=warn?'#ffd66b':'#bfefff';
+  }
+  function toggleLock(f){
+    f.locked=!f.locked;
+    if(typeof updateFileNavUI==='function') updateFileNavUI();
+    if(typeof scheduleSave==='function') scheduleSave();
+    updateCloseSelBtn(); render();
+  }
   var closeSelBtn=document.createElement('button');
   closeSelBtn.type='button';
   closeSelBtn.disabled=true;
@@ -805,7 +821,8 @@ function _showOpenFilesListMenu(anchorEl){
     var n=selected.size;
     closeSelBtn.disabled=(n===0);
     closeSelBtn.style.opacity=(n===0)?'.5':'1';
-    closeSelBtn.textContent=(n===0)?'選択したタブを閉じる':('選択した'+n+'件を閉じる');
+    var _lkSel=0; selected.forEach(function(k){ var ff=openFiles.find(function(x){return x.fileKey===k;}); if(ff&&ff.locked) _lkSel++; }); // V4_14
+    closeSelBtn.textContent=(n===0)?'選択したタブを閉じる':(_lkSel===0?('選択した'+n+'件を閉じる'):(_lkSel===n?('選択した'+n+'件は🔒ロック中(閉じられません)'):('選択した'+(n-_lkSel)+'件を閉じる(🔒'+_lkSel+'件は除く)')));
     // V1_182: HD-PDF書出/バックアップボタンの有効/無効・件数表示もここで一緒に更新する
     batchPdfBtn.disabled=(n===0);
     batchPdfBtn.style.opacity=(n===0)?'.5':'1';
@@ -818,18 +835,41 @@ function _showOpenFilesListMenu(anchorEl){
   closeSelBtn.onclick=function(){
     if(selected.size===0) return;
     var keys=Array.from(selected);
-    if(!confirm('選択した'+keys.length+'件のタブを閉じますか？')) return;
     // V1_80: fileKeyから現在のインデックスを都度引き直し、降順(インデックスが大きい方)から
     // 閉じることで、途中でopenFiles[]がsplice()されてもまだ処理していない選択項目の
     // インデックスに影響が出ないようにする
-    var idxs=keys.map(function(k){return openFiles.findIndex(function(x){return x.fileKey===k;});})
+    var all=keys.map(function(k){return openFiles.findIndex(function(x){return x.fileKey===k;});})
       .filter(function(i){return i>=0;})
       .sort(function(a,b){return b-a;});
-    var _lk113=idxs.filter(function(i){return openFiles[i]&&openFiles[i].locked;}).length; // V4_13: ロック中のタブは閉じない
-    idxs=idxs.filter(function(i){return !(openFiles[i]&&openFiles[i].locked);});
+    // V4_14: ロック中のタブは閉じない。何が閉じて何が残ったかを一覧の中に残るメッセージで必ず知らせる
+    var lockedIdx=all.filter(function(i){return openFiles[i]&&openFiles[i].locked;});
+    var idxs=all.filter(function(i){return !(openFiles[i]&&openFiles[i].locked);});
+    var lockedNames=lockedIdx.map(function(i){return openFiles[i].currentFileName||openFiles[i].name||'-';});
+    if(idxs.length===0){
+      showNotice('🔒ロック中のため閉じられません: '+lockedNames.join('、')+'\n(各ファイルの鍵を押して解除すると閉じられます)',true);
+      noticeEl.style.whiteSpace='pre-line';
+      return;
+    }
+    var msg='選択した'+all.length+'件のうち、'+idxs.length+'件のタブを閉じますか？';
+    if(lockedIdx.length) msg+='\n(🔒ロック中の'+lockedIdx.length+'件は閉じません)';
+    if(!confirm(msg)) return;
+    var closedKeys=idxs.map(function(i){return openFiles[i].fileKey;});
     idxs.forEach(function(i){ if(typeof doCloseTab==='function') doCloseTab(i); });
+    closedKeys.forEach(function(k){ selected.delete(k); });
+    var result=idxs.length+'件のタブを閉じました';
+    if(lockedIdx.length){
+      lockedIdx.forEach(function(){});
+      // ロック中の選択は外す(再度「閉じる」を押しても同じ結果の繰り返しにならないように)
+      lockedNames.length&&keys.forEach(function(k){ var ff=openFiles.find(function(x){return x.fileKey===k;}); if(ff&&ff.locked) selected.delete(k); });
+      result+='。🔒ロック中の'+lockedIdx.length+'件は閉じていません: '+lockedNames.join('、');
+      updateCloseSelBtn(); render();
+      showNotice(result,true);
+      noticeEl.style.whiteSpace='pre-line';
+      if(typeof showGuide==='function') showGuide(idxs.length+'件を閉じました(ロック中の'+lockedIdx.length+'件は閉じていません)',3000);
+      return; // 一覧は開いたまま、結果メッセージを残す
+    }
     closeMenu();
-    if(typeof showGuide==='function') showGuide(idxs.length+'件のタブを閉じました'+(_lk113?('(ロック中の'+_lk113+'件は閉じていません)'):''),2500);
+    if(typeof showGuide==='function') showGuide(result,2000);
   };
 
   // V1_182: 選択したfileKey群を、閉じるたびにインデックスがずれても正しく引けるよう
@@ -944,7 +984,12 @@ function _showOpenFilesListMenu(anchorEl){
       var nameColor=isActive?'#ff5555':isRecent1?'#ffd60a':isRecent2?'#4da6ff':'#eee';
       info.innerHTML='<div style="color:'+nameColor+';font-size:13px;font-weight:'+(isActive?'700':'400')+';overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+(f.currentFileName||f.name||'---')+'</div>'
         +'<div style="color:#889;font-size:11px;">'+sub+'</div>';
-      row.appendChild(cb);row.appendChild(star217);row.appendChild(badge);row.appendChild(info);
+      var lockBtn=document.createElement('button');
+      lockBtn.type='button'; lockBtn.textContent=f.locked?'🔒':'🔓';
+      lockBtn.title=f.locked?'ロック中(押すと解除)':'ロックする(閉じられなくなります)';
+      lockBtn.style.cssText='flex-shrink:0;border:none;background:none;font-size:15px;cursor:pointer;padding:2px 4px;'+(f.locked?'':'opacity:.4;filter:grayscale(1);');
+      lockBtn.addEventListener('click',function(ev){ ev.stopPropagation(); toggleLock(f); });
+      row.appendChild(cb);row.appendChild(star217);row.appendChild(lockBtn);row.appendChild(badge);row.appendChild(info);
       row.addEventListener('click',function(){
         closeMenu();
         if(idx!==currentFileIdx&&typeof switchToFile==='function') switchToFile(idx);
@@ -1017,6 +1062,12 @@ function _showOpenFilesListMenu(anchorEl){
       star217.style.position='absolute';star217.style.bottom='4px';star217.style.left='4px';
       star217.style.background='rgba(4,32,63,.7)';star217.style.borderRadius='6px';
       thumbWrap.appendChild(star217);
+      var lockG=document.createElement('button');
+      lockG.type='button'; lockG.textContent=f.locked?'🔒':'🔓';
+      lockG.title=f.locked?'ロック中(押すと解除)':'ロックする(閉じられなくなります)';
+      lockG.style.cssText='position:absolute;bottom:4px;right:4px;border:none;border-radius:6px;background:rgba(4,32,63,.7);font-size:15px;cursor:pointer;padding:2px 5px;'+(f.locked?'':'opacity:.5;filter:grayscale(1);');
+      lockG.addEventListener('click',function(ev){ ev.stopPropagation(); toggleLock(f); });
+      thumbWrap.appendChild(lockG);
       card.appendChild(thumbWrap);
 
       var nameColor=isActive?'#ff5555':isRecent1?'#ffd60a':isRecent2?'#4da6ff':'#eee';
@@ -1035,6 +1086,7 @@ function _showOpenFilesListMenu(anchorEl){
 
   // V1_201: 現在のモードに応じてどちらの一覧を描くかを振り分ける共通入口
   function render(){
+    title.textContent='開いているファイル（'+openFiles.length+'件）'; // V4_14: 閉じた後も件数を最新にする
     if(_mode==='preview') renderGrid(); else renderList();
   }
 
