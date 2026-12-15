@@ -1922,7 +1922,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_11';
+const APP_VERSION = 'V4_12';
 
 // =========================================================
 // グローバル状態
@@ -5082,6 +5082,16 @@ function openContextPopup(mode,anchorEl){
   var c=document.getElementById('textBgChk'); if(!c) return;
   c.checked=!!_textBgOn;
   c.addEventListener('change',function(){ _textBgOn=c.checked; try{localStorage.setItem('textBgOn',c.checked?'1':'0');}catch(e){} });
+})();
+(function(){ // V4_12: 引出線の「指す位置」を決めた後にEscで取り消す(点とプレビューを消して最初の状態に戻す)
+  document.addEventListener('keydown',function(e){
+    if(e.key!=='Escape'||!window._leaderTgt104) return;
+    if(typeof _textInputActive!=='undefined'&&_textInputActive) return; // 文字の入力欄が開いている時は入力欄側のEscに任せる
+    window._leaderTgt104=null; window._leaderHover104=null;
+    if(typeof scheduleOverlay==='function') scheduleOverlay();
+    if(typeof showGuide==='function') showGuide('引出線を取り消しました',1500);
+    e.preventDefault(); e.stopPropagation();
+  },true);
 })();
 (function(){ // V4_04: 引出線つき文字の切替
   var c=document.getElementById('textLeaderChk'); if(!c) return;
