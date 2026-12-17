@@ -1926,7 +1926,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_14';
+const APP_VERSION = 'V4_16';
 
 // =========================================================
 // グローバル状態
@@ -4286,7 +4286,20 @@ function _pdfThumbFillCell(cell,overview,crop){
     var main=document.createElement('canvas');
     main.className='pdf-thumb-main';
     main.width=overview.width;main.height=overview.height;
-    main.getContext('2d').drawImage(overview,0,0);
+    var _mctx=main.getContext('2d');
+    _mctx.drawImage(overview,0,0);
+    // V4_15: V1_234の書き込み重ね描きを、キャッシュではなく表示用のcanvasに毎回行う(最新の書き込みを反映)
+    try{
+      var _pg4=parseInt(cell.dataset.pg,10);
+      if(typeof _drawWritingsOnThumb234==='function'&&overview.__rs&&_pg4>0){
+        var _dpr4=window.devicePixelRatio||1;
+        var _sS=scale,_sTx=tx,_sTy=ty,_sFit=fitScale,_sPn=pdfPageNum;
+        try{
+          scale=overview.__rs/_dpr4;tx=0;ty=main.height/_dpr4;fitScale=scale;pdfPageNum=_pg4;
+          _drawWritingsOnThumb234(_mctx,_dpr4,_pg4);
+        }finally{ scale=_sS;tx=_sTx;ty=_sTy;fitScale=_sFit;pdfPageNum=_sPn; }
+      }
+    }catch(_e4){ console.warn('[サムネ書込描画]',_e4); }
     wrap.appendChild(main);
   }
   var cfg=_pdfThumbLoadCfg();
@@ -4405,20 +4418,10 @@ async function _pdfThumbGenPage(p,cache,cells,cfg){
       c.width=vp.width;c.height=vp.height;
       await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
       if(_pdfThumbCache!==cache||cache.doc!==pdfDoc) return;
-      // V1_234: 「PDFページ一覧にも書き込みを表示してほしい」への対応。このページ(p)の
-      // 寸法・挿入画像・手書きストロークを、生成した「全体」サムネイル(c)の上に重ね描きする。
-      // scale/tx/ty/fitScale/pdfPageNumは、このサムネイル専用の値へ一時的に差し替えて描画し、
-      // 直後に元へ戻す(次のawaitまでの同期処理のため、rAFループ等の他描画と衝突しない)
-      if(typeof _drawWritingsOnThumb234==='function'){
-        var dpr234=window.devicePixelRatio||1;
-        var _svScale234=scale,_svTx234=tx,_svTy234=ty,_svFit234=fitScale,_svPn234=pdfPageNum;
-        try{
-          scale=rs/dpr234;tx=0;ty=c.height/dpr234;fitScale=scale;pdfPageNum=p;
-          _drawWritingsOnThumb234(c.getContext('2d'),dpr234,p);
-        }finally{
-          scale=_svScale234;tx=_svTx234;ty=_svTy234;fitScale=_svFit234;pdfPageNum=_svPn234;
-        }
-      }
+      // V4_15: 書き込み(寸法・画像・手書き)はキャッシュするサムネイルへ焼き込まず、表示のたびに重ね描きする
+      // (従来は初回生成時の書き込みだけが焼き込まれ、一覧を開き直しても後から書いたものが出なかった)。
+      // 描画用の倍率だけcanvasに持たせておく
+      c.__rs=rs;
       // V3_11: 生成が終わる間にセルが画面外へ出てエビクションされていたら、
       // このページのcanvasは保持しない(結果を捨てる。再度近づけば作り直される)
       var cellEl=cells[p-1];
@@ -8090,6 +8093,26 @@ function createSubWindow(rectWorld){
           try{ document.dispatchEvent(new KeyboardEvent('keydown',{key:ev.key,code:ev.code,ctrlKey:ev.ctrlKey,shiftKey:ev.shiftKey,altKey:ev.altKey,metaKey:ev.metaKey,repeat:ev.repeat,bubbles:true,cancelable:true})); }catch(_e){}
         });
         pw.addEventListener('contextmenu',function(ev){ ev.preventDefault(); });
+        // V4_16: 別窓の中でも中央ボタン(ホイール押し込み)ドラッグで画面を動かせるようにする。
+        // pc.jsの中央ボタンパンはメイン画面のdocumentにだけ付いているため、別ウィンドウ内のイベントは届かなかった。
+        (function(){
+          var _mp=false,_mx=0,_my=0;
+          pw.document.addEventListener('mousedown',function(ev){
+            if(ev.button!==1) return;
+            if(window.SW&&window.SW.active) return;
+            ev.preventDefault();
+            var r=sw.ovEl.getBoundingClientRect();
+            _mx=ev.clientX-r.left; _my=ev.clientY-r.top; _mp=true;
+          });
+          pw.document.addEventListener('mousemove',function(ev){
+            if(!_mp) return;
+            var r=sw.ovEl.getBoundingClientRect(), px=ev.clientX-r.left, py=ev.clientY-r.top;
+            sw.tx+=px-_mx; sw.ty+=py-_my; _mx=px; _my=py;
+            sw._userNavigated=true; scheduleDraw();
+          });
+          pw.document.addEventListener('mouseup',function(ev){ if(ev.button===1) _mp=false; });
+          pw.addEventListener('blur',function(){ _mp=false; });
+        })();
         pw.addEventListener('pagehide',function(){
           window.__swPip78=null; sw.inPip78=false;
           try{ if(typeof _textInputActive!=='undefined'&&_textInputActive&&typeof _closeTextInput==='function') _closeTextInput(); }catch(_e){} // V3_107: 別窓の文字入力中に閉じられた場合の後始末
