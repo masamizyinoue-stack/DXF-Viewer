@@ -156,14 +156,19 @@ function _askBatchHdPdfMode417(n,onChoice){
   var box=document.createElement('div');
   box.style.cssText='background:#1e3a5f;border:2px solid #4a9eff;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px;min-width:280px;max-width:90vw;box-shadow:0 4px 20px rgba(0,0,0,.7);';
   var btnCss='background:#0a0c10;color:#eee;border:1px solid #2a3040;border-radius:8px;padding:10px 10px;font-size:13px;cursor:pointer;text-align:left;';
+  var _ord423='name'; try{ _ord423=localStorage.getItem('dv_batchOrder423')||'name'; }catch(_e){}
   box.innerHTML='<div style="color:#aac8e8;font-size:13px;font-weight:bold;text-align:center;">選択した'+n+'件をHD-PDF書出</div>'
-    +'<button type="button" id="_bhm417m" style="'+btnCss+'"><div>1つのPDFにまとめる</div><div style="font-size:10px;color:#888;margin-top:2px;font-weight:400">選択した順(一覧の並び)に、全ファイルのページを1つのPDFにつなげます</div></button>'
+    +'<button type="button" id="_bhm417m" style="'+btnCss+'"><div>1つのPDFにまとめる</div><div style="font-size:10px;color:#888;margin-top:2px;font-weight:400">下の「出力順」の並びで、全ファイルのページを1つのPDFにつなげます</div></button>'
     +'<button type="button" id="_bhm417z" style="'+btnCss+'"><div>ファイルごとにPDF(ZIPにまとめて保存)</div><div style="font-size:10px;color:#888;margin-top:2px;font-weight:400">従来通り、1ファイル1つのPDFにして、ZIPで保存します</div></button>'
+    +'<div style="color:#aac8e8;font-size:12px;display:flex;align-items:center;gap:8px;">出力順 <select id="_bhm423o" style="flex:1;background:#0a0c10;color:#eee;border:1px solid #2a3040;border-radius:6px;padding:7px;font-size:13px;">'
+    +'<option value="name">名前順(数字は大小順)</option><option value="list">一覧の並び順</option><option value="click">選択した順</option></select></div>'
     +'<button type="button" id="_bhm417c" style="background:#333;color:#aaa;border:none;border-radius:8px;padding:8px;font-size:12px;cursor:pointer;">キャンセル</button>';
   wrap.appendChild(box); document.body.appendChild(wrap);
   function close(){ if(wrap.parentNode) wrap.remove(); }
-  box.querySelector('#_bhm417m').onclick=function(){ close(); onChoice('merged'); };
-  box.querySelector('#_bhm417z').onclick=function(){ close(); onChoice('zip'); };
+  var _sel423=box.querySelector('#_bhm423o'); _sel423.value=_ord423;
+  function _ord(){ var v=_sel423.value; try{ localStorage.setItem('dv_batchOrder423',v); }catch(_e){} return v; }
+  box.querySelector('#_bhm417m').onclick=function(){ var o=_ord(); close(); onChoice('merged',o); };
+  box.querySelector('#_bhm417z').onclick=function(){ var o=_ord(); close(); onChoice('zip',o); };
   box.querySelector('#_bhm417c').onclick=close;
   wrap.addEventListener('mousedown',function(e){ if(e.target===wrap) close(); });
 }
@@ -909,8 +914,16 @@ function _showOpenFilesListMenu(anchorEl){
     if(selected.size===0) return;
     var n=selected.size;
     // V4_17: 書出し方法を選ぶ(1つのPDFにまとめる / ファイルごと(ZIP))
-    _askBatchHdPdfMode417(n,function(mode){
+    _askBatchHdPdfMode417(n,function(mode,order423){
       var idxs=_selectedIdxs182();
+      // V4_23: 出力順。選択した順(click)のほか、名前順(数字は大小順)・一覧(開いている順)を選べる
+      if(order423==='name'){
+        var _col423=new Intl.Collator('ja',{numeric:true,sensitivity:'base'});
+        var _nm423=function(i){var f=openFiles[i];return String((f&&(f.currentFileName||f.name))||'');};
+        idxs=idxs.slice().sort(function(a,b){return _col423.compare(_nm423(a),_nm423(b))||(a-b);});
+      }else if(order423==='list'){
+        idxs=idxs.slice().sort(function(a,b){return a-b;});
+      }
       closeMenu();
       if(typeof exportHybridPDFBatch183!=='function') return;
       exportHybridPDFBatch183(idxs,mode).then(function(res){

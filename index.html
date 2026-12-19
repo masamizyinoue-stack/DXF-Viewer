@@ -1910,7 +1910,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="viewer.js?v=264"></script>
 <script src="utils.js?v=257"></script>
 <script src="ui.js?v=258"></script>
-<script src="dialog.js?v=260"></script>
+<script src="dialog.js?v=261"></script>
 <script src="storage.js?v=263"></script>
 <!-- V2_57: 「ページを開いてすぐファイルを開くと遅い(特にネットワークが遅いホスティング先で顕著)」
      の対応。このNotoSansJP.js(約3MB、HD-PDF書出でのみ使用するフォントデータ)を他の全スクリプトより
@@ -1936,7 +1936,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_22';
+const APP_VERSION = 'V4_24';
 
 // =========================================================
 // グローバル状態
@@ -10918,6 +10918,9 @@ function _dimTextDragUp(){
 /* V3_125: キャプチャ。①案内ダイアログ(撮る/3秒後に撮る) → ②Chromeで画面/ウィンドウを選ぶ → ③範囲をドラッグ(離すと確定) → ④1ページPDFを新規タブで開く */
 (function(){
   var btn=document.getElementById('captureBtn124'); if(!btn) return;
+  // V4_24: iPad/iPhoneでは画面キャプチャ(getDisplayMedia)が使えず意味がないためボタンを隠す
+  var _ios424=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  if(_ios424||!(navigator.mediaDevices&&navigator.mediaDevices.getDisplayMedia)){ btn.style.display='none'; return; }
   var busy=false;
   function pad2(n){return (n<10?'0':'')+n;}
   function nowName(){var d=new Date();return 'キャプチャ_'+d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())+'_'+pad2(d.getHours())+'-'+pad2(d.getMinutes())+'-'+pad2(d.getSeconds())+'.pdf';}
