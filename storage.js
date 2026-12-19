@@ -164,7 +164,8 @@ function doSave(){
     }
     const sd=parseFloat(document.getElementById('scaleDenom').value)||1;
     const _insetSv162=(typeof currentFileIdx!=='undefined'&&currentFileIdx>=0&&openFiles[currentFileIdx])?(openFiles[currentFileIdx].insetState||null):null;
-    localStorage.setItem(SAVE_KEY,JSON.stringify({
+    // V4_19: 保存データ(SAVE_KEY)は、複数タブ用(MULTI_KEY)にも同じ書込みが入るため、MULTI_KEYを使える時は書込み(strokes/dims)を省いて保存し、保存領域の使用量を減らす
+    var _saveObj419={
       strokes,dims,savedViews,tx,ty,scale,fitScale,
       bwMode,colorLightBg:(typeof colorLightBg!=='undefined'?colorLightBg:false),scaleDenom:sd,hiddenLayers:[...hiddenLayers], // V2_48: カラー(背景白)状態も保存
       currentTool,currentColor,currentLW,currentFileName,fileSize:currentFileSize,
@@ -185,7 +186,15 @@ function doSave(){
       pdfPageNum:(typeof pdfPageNum!=='undefined'?pdfPageNum:1), // V0_135: PDFページ番号保存
       pdfRot100:(typeof pdfDoc!=='undefined'&&pdfDoc&&pdfDoc._rotExtra&&Object.keys(pdfDoc._rotExtra).length)?pdfDoc._rotExtra:null, // V3_100: ページ回転
       insetState:_insetSv162 // V1_162: 図面番号欄インセットの位置・倍率・表示ON/OFF
-    }));
+    };
+    var _multiExpected419=(typeof openFiles!=='undefined'&&openFiles.length>=1&&typeof openFilesBufs!=='undefined');
+    if(_multiExpected419){
+      // 先に省略版を書く(古い大きなデータを置き換えて空きを作ってから、複数タブ用を書くため)
+      var _slim419=Object.assign({},_saveObj419); delete _slim419.strokes; delete _slim419.dims; _slim419.slim=true;
+      localStorage.setItem(SAVE_KEY,JSON.stringify(_slim419));
+    }else{
+      localStorage.setItem(SAVE_KEY,JSON.stringify(_saveObj419));
+    }
     // V0_112: マルチファイル保存
     if(typeof openFiles!=='undefined'&&openFiles.length>=1&&typeof openFilesBufs!=='undefined'){ // V3_61: 1件のみでも保存する(従来は2件以上のみ。1件だけ開いた状態で別PDFを開くと、前のファイルがタブから消えていた)
       var _mStates=openFiles.map(function(f){
@@ -215,7 +224,11 @@ function doSave(){
           currentFileIdx:currentFileIdx,
           files:_mStates
         }));
-      }catch(e2){ /* V3_16: 保存失敗時に前回の正常な複数タブ復元データを消さない(従来はremoveItemで全タブ復元不可になっていた) */ _lsFailNotice(e2); }
+      }catch(e2){ /* V3_16: 保存失敗時に前回の正常な複数タブ復元データを消さない(従来はremoveItemで全タブ復元不可になっていた) */
+        // V4_19: 複数タブ用が書けなかった時は、書込み入りのSAVE_KEYに戻して、少なくとも現在のファイルは復元できるようにする(書けなければ下の通知と退避に任せる)
+        try{ localStorage.setItem(SAVE_KEY,JSON.stringify(_saveObj419)); }catch(_e419){}
+        try{ _dvAutoSave(); }catch(_e3){}
+        _lsFailNotice(e2); }
     }else{
       localStorage.removeItem(MULTI_KEY);
     }
@@ -624,6 +637,8 @@ async function tryRestore(){
     const d=_rawParsed;
     try{ var _ts69b=localStorage.getItem(TOOLSET_KEY); if(_ts69b){ var _o69=JSON.parse(_ts69b); for(var _k69b in _o69){ if(_o69[_k69b]!==undefined&&_o69[_k69b]!==null) d[_k69b]=_o69[_k69b]; } } }catch(e69){} // V3_69: 設定専用の保存を優先
     strokes=d.strokes||[];dims=d.dims||[];
+    // V4_19: 省略版(slim)の保存データは書込みを持たないため、複数タブ用(MULTI_KEY)から同じファイルの書込みを補う
+    if(d.slim){ try{ var _mrS=localStorage.getItem(MULTI_KEY); if(_mrS){ var _mfs=(JSON.parse(_mrS).files)||[]; for(var _qi=0;_qi<_mfs.length;_qi++){ var _qf=_mfs[_qi]; if((d.fileKey&&_qf.fileKey===d.fileKey)||(!d.fileKey&&_qf.currentFileName===d.currentFileName)){ strokes=_qf.strokes||[]; dims=_qf.dims||[]; break; } } } }catch(_eS){} }
     {const sv=d.savedViews||[];savedViews=[sv[0]||null,sv[1]||null,sv[2]||null,sv[3]||null,sv[4]||null];}
     tx=d.tx||0;ty=d.ty||0;scale=d.scale||1;
     if(d.fitScale) fitScale=d.fitScale;
