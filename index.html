@@ -1869,6 +1869,16 @@ body.settings-open #settingsPanel{transform:translateX(0)}
     </div>
     <div id="pdfThumbGrid"></div>
   </div>
+  <!-- V4_22: iPadでHD-PDF書出し後に画面上部がぼやける件の原因調査用(読み取りと表示切替のみ。保存データには触れない) -->
+  <div class="sp-section">
+    <div class="sp-label">上部ぼやけ診断(調査用)</div>
+    <div style="font-size:11px;color:#666;margin-bottom:6px;line-height:1.5">ぼやけた状態で①を押して表示内容を教えてください。②③④は、押すとぼやけが直るか試すボタンです(直ったボタンを教えてください)。</div>
+    <button id="hzDiag422" class="sp-action-btn">①ぼやけ原因を調べる</button>
+    <button id="hzFixA422" class="sp-action-btn">②画面全体を一瞬消して戻す</button>
+    <button id="hzFixB422" class="sp-action-btn">③上部の層を作り直す</button>
+    <button id="hzFixC422" class="sp-action-btn">④画面サイズ変更を通知</button>
+    <div class="info-box" id="hzBox422" style="font-size:11px;color:#9ab;background:#0a0c10;border:1px solid #2a3040;border-radius:8px;padding:8px;margin-top:8px;min-height:24px;line-height:1.6;white-space:pre-wrap;word-break:break-all"></div>
+  </div>
 </div>
 
 <!-- V1_08: V1_07でaccept=".dxf,.pdf"を追加したところ、iOSが「.dxf」拡張子に対応する
@@ -1926,7 +1936,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_21';
+const APP_VERSION = 'V4_22';
 
 // =========================================================
 // グローバル状態
@@ -11063,6 +11073,55 @@ function _dimTextDragUp(){
       for(var w3=0;w3<200&&typeof _isOpeningFileBusy!=='undefined'&&_isOpeningFileBusy;w3++){ await new Promise(function(r){setTimeout(r,300);}); } }
     for(var q=0;q<imgs.length;q++){ try{ await openImg(imgs[q]); }catch(er){ if(typeof showGuide==='function') showGuide('画像を開けませんでした: '+imgs[q].name,4000); } }
     if(fl.length+imgs.length<all.length&&typeof showGuide==='function') showGuide('対応外のファイルは開きませんでした',3000);
+  });
+})();
+
+// V4_22: 上部ぼやけ調査用
+(function(){
+  function $(id){return document.getElementById(id);}
+  function desc(el){
+    if(!el) return '(なし)';
+    var cs=getComputedStyle(el), r=el.getBoundingClientRect();
+    return (el.tagName||'')+(el.id?'#'+el.id:'')+(el.className&&typeof el.className==='string'?'.'+el.className.trim().split(/\s+/).join('.'):'')
+      +' ['+Math.round(r.left)+','+Math.round(r.top)+' '+Math.round(r.width)+'x'+Math.round(r.height)+']'
+      +' pos='+cs.position+' z='+cs.zIndex+' op='+cs.opacity
+      +' bf='+(cs.webkitBackdropFilter||cs.backdropFilter||'none')+' flt='+cs.filter
+      +' bg='+cs.backgroundColor+' vis='+cs.visibility+' pe='+cs.pointerEvents;
+  }
+  var b1=$('hzDiag422'); if(b1) b1.addEventListener('click',function(){
+    var o=[], vv=window.visualViewport;
+    o.push('画面 '+innerWidth+'x'+innerHeight+' / visualViewport '+(vv?Math.round(vv.width)+'x'+Math.round(vv.height)+' off='+Math.round(vv.offsetLeft)+','+Math.round(vv.offsetTop)+' scale='+vv.scale:'なし'));
+    o.push('scrollY='+scrollY+' body.scrollTop='+document.body.scrollTop+' standalone='+(navigator.standalone===true));
+    o.push('--- 画面上部の点を重なり順に(上が手前) ---');
+    var xs=[Math.round(innerWidth*0.2),Math.round(innerWidth*0.5),Math.round(innerWidth*0.8)];
+    xs.forEach(function(x){
+      o.push('x='+x+',y=30:');
+      document.elementsFromPoint(x,30).slice(0,6).forEach(function(el){o.push('  '+desc(el));});
+    });
+    o.push('--- topbar自身 ---'); o.push(desc(document.querySelector('.topbar')));
+    var fixed=[]; document.querySelectorAll('body *').forEach(function(el){
+      var cs=getComputedStyle(el);
+      if((cs.position==='fixed'||cs.position==='absolute')&&cs.display!=='none'&&cs.visibility!=='hidden'){
+        var r=el.getBoundingClientRect();
+        if(r.top<100&&r.bottom>0&&r.width>200&&cs.opacity!=='0') fixed.push(el);
+      }
+    });
+    o.push('--- 上部100px内に見えている固定/絶対配置要素('+fixed.length+'件) ---');
+    fixed.slice(0,12).forEach(function(el){o.push('  '+desc(el));});
+    $('hzBox422').textContent=o.join('\n');
+  });
+  var b2=$('hzFixA422'); if(b2) b2.addEventListener('click',function(){
+    var d=document.body.style.display; document.body.style.display='none'; void document.body.offsetHeight;
+    setTimeout(function(){document.body.style.display=d; $('hzBox422').textContent='②を実行しました。直りましたか?';},60);
+  });
+  var b3=$('hzFixB422'); if(b3) b3.addEventListener('click',function(){
+    var t=document.querySelector('.topbar'); if(!t) return;
+    t.style.display='none'; void t.offsetHeight;
+    setTimeout(function(){t.style.display=''; t.style.willChange='transform'; setTimeout(function(){t.style.willChange='';},300); $('hzBox422').textContent='③を実行しました。直りましたか?';},60);
+  });
+  var b4=$('hzFixC422'); if(b4) b4.addEventListener('click',function(){
+    window.dispatchEvent(new Event('resize')); window.dispatchEvent(new Event('orientationchange'));
+    window.scrollTo(0,0); $('hzBox422').textContent='④を実行しました。直りましたか?';
   });
 })();
 </script>
