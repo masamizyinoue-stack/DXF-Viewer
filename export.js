@@ -756,7 +756,7 @@ async function _saveBlobWithFallback183(blob, fname, typeDesc){
 
 // V1_183: 複数ファイル一括「HD-PDF書出」。各ファイルのHD-PDFは個別保存せずBlobとして
 // 集め、最後に1つのZIPにまとめて1回だけ保存する(理由は_saveBlobWithFallback183参照)
-async function exportHybridPDFBatch183(indices){
+async function exportHybridPDFBatch183(indices,mode){
   var collected=[];
   var skipped=0;
   for(var i=0;i<indices.length;i++){
@@ -774,6 +774,33 @@ async function exportHybridPDFBatch183(indices){
   if(collected.length===0){
     if(typeof showGuide==='function') showGuide('HD-PDFを生成できるデータがありませんでした',2500);
     return {count:0,skipped:skipped};
+  }
+  // V4_17: 1つのPDFにまとめる(mode==='merged')。各HD-PDFのページを選択順につなげて1回だけ保存する
+  if(mode==='merged'){
+    if(typeof PDFLib==='undefined'){
+      if(typeof showGuide==='function') showGuide('PDF結合機能が読み込まれていません',2000);
+      return {count:0,skipped:indices.length};
+    }
+    if(typeof showGuide==='function') showGuide('1つのPDFに結合中…',0);
+    var merged417=await PDFLib.PDFDocument.create();
+    var used417=0;
+    for(var m417=0;m417<collected.length;m417++){
+      try{
+        var src417=await PDFLib.PDFDocument.load(await collected[m417].blob.arrayBuffer());
+        var pgs417=await merged417.copyPages(src417,src417.getPageIndices());
+        pgs417.forEach(function(pg){ merged417.addPage(pg); });
+        used417++;
+      }catch(er417){ console.warn('[batch HD-PDF merge]',er417); skipped++; }
+    }
+    if(used417===0){
+      if(typeof showGuide==='function') showGuide('結合できるPDFがありませんでした',2500);
+      return {count:0,skipped:skipped};
+    }
+    var bytes417=await merged417.save();
+    var blobM417=new Blob([bytes417],{type:'application/pdf'});
+    var dateStr417=new Date().toISOString().slice(0,10).replace(/-/g,'');
+    await _saveBlobWithFallback183(blobM417,'HD-PDF書出_まとめ_'+used417+'件_'+dateStr417+'.pdf','HD-PDF書出(1つのPDF)');
+    return {count:used417,skipped:skipped};
   }
   if(typeof JSZip==='undefined'){
     if(typeof showGuide==='function') showGuide('ZIP機能が読み込まれていません',2000);

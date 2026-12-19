@@ -147,6 +147,27 @@ function _showPdfHdExportPageDialog190(anchorEl,onConfirm){
 }
 
 // =========================================================
+// V4_17: 複数ファイルのHD-PDF書出で、1つのPDFにまとめるか、ファイルごと(ZIP)かを選ぶダイアログ
+function _askBatchHdPdfMode417(n,onChoice){
+  var old=document.getElementById('_batchHdMode417'); if(old) old.remove();
+  var wrap=document.createElement('div');
+  wrap.id='_batchHdMode417';
+  wrap.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:10050;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;';
+  var box=document.createElement('div');
+  box.style.cssText='background:#1e3a5f;border:2px solid #4a9eff;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px;min-width:280px;max-width:90vw;box-shadow:0 4px 20px rgba(0,0,0,.7);';
+  var btnCss='background:#0a0c10;color:#eee;border:1px solid #2a3040;border-radius:8px;padding:10px 10px;font-size:13px;cursor:pointer;text-align:left;';
+  box.innerHTML='<div style="color:#aac8e8;font-size:13px;font-weight:bold;text-align:center;">選択した'+n+'件をHD-PDF書出</div>'
+    +'<button type="button" id="_bhm417m" style="'+btnCss+'"><div>1つのPDFにまとめる</div><div style="font-size:10px;color:#888;margin-top:2px;font-weight:400">選択した順(一覧の並び)に、全ファイルのページを1つのPDFにつなげます</div></button>'
+    +'<button type="button" id="_bhm417z" style="'+btnCss+'"><div>ファイルごとにPDF(ZIPにまとめて保存)</div><div style="font-size:10px;color:#888;margin-top:2px;font-weight:400">従来通り、1ファイル1つのPDFにして、ZIPで保存します</div></button>'
+    +'<button type="button" id="_bhm417c" style="background:#333;color:#aaa;border:none;border-radius:8px;padding:8px;font-size:12px;cursor:pointer;">キャンセル</button>';
+  wrap.appendChild(box); document.body.appendChild(wrap);
+  function close(){ if(wrap.parentNode) wrap.remove(); }
+  box.querySelector('#_bhm417m').onclick=function(){ close(); onChoice('merged'); };
+  box.querySelector('#_bhm417z').onclick=function(){ close(); onChoice('zip'); };
+  box.querySelector('#_bhm417c').onclick=close;
+  wrap.addEventListener('mousedown',function(e){ if(e.target===wrap) close(); });
+}
+
 // V2_38: DXFの「HD-PDF書出」で「全体書出」か「範囲指定書出」かを選ぶダイアログ。
 // 既存の_showPdfHdExportPageDialog190と同じ配色・構造に合わせている。
 // 「全体書出」を選んだ場合は従来通りexportHybridPDF()を引数無しで呼ぶだけなので
@@ -887,14 +908,16 @@ function _showOpenFilesListMenu(anchorEl){
   batchPdfBtn.onclick=function(){
     if(selected.size===0) return;
     var n=selected.size;
-    if(!confirm('選択した'+n+'件をHD-PDF書出します。よろしいですか？')) return;
-    var idxs=_selectedIdxs182();
-    closeMenu();
-    if(typeof exportHybridPDFBatch183!=='function') return;
-    exportHybridPDFBatch183(idxs).then(function(res){
-      if(typeof showGuide==='function'){
-        showGuide('HD-PDF書出完了: '+res.count+'件'+(res.skipped>0?(' (データなし等で'+res.skipped+'件スキップ)'):''),3000);
-      }
+    // V4_17: 書出し方法を選ぶ(1つのPDFにまとめる / ファイルごと(ZIP))
+    _askBatchHdPdfMode417(n,function(mode){
+      var idxs=_selectedIdxs182();
+      closeMenu();
+      if(typeof exportHybridPDFBatch183!=='function') return;
+      exportHybridPDFBatch183(idxs,mode).then(function(res){
+        if(typeof showGuide==='function'){
+          showGuide('HD-PDF書出完了: '+res.count+'件'+(mode==='merged'?'を1つのPDFにまとめました':'')+(res.skipped>0?(' (データなし等で'+res.skipped+'件スキップ)'):''),3000);
+        }
+      });
     });
   };
   batchBackupBtn.onclick=function(){
