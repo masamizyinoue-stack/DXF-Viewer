@@ -2608,6 +2608,7 @@ async function exportHybridPDF(_collectInto182,rangeRect238){
     return false; // V1_169: 閉じる連携用(出力失敗時は閉じない、データ消失防止)
   }finally{
     btn.disabled=false;
+    if(typeof _repaintTopUIDelayed421==='function') _repaintTopUIDelayed421(); // V4_21
   }
 }
 // =========================================================
@@ -2749,6 +2750,7 @@ async function exportPdfMergedHybrid190(pageNums,_opts62){
     return false;
   }finally{
     if(btn190) btn190.disabled=false;
+    if(typeof _repaintTopUIDelayed421==='function') _repaintTopUIDelayed421(); // V4_21
   }
 }
 

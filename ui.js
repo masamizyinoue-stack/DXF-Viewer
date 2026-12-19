@@ -51,3 +51,25 @@ function updateViewmemoState(i){
   }
 }
 
+// V4_21: iPad Safariで「HD-PDF書出し後に画面上部(ツールバー)がぼやける/薄暗く固まる」対策。
+// 大きなcanvas処理やファイル保存シート表示の後、Safariが合成レイヤーの再描画を
+// 取りこぼすことがあるため、書出し後・復帰時に上部UIを強制的に再描画させる。
+function _repaintTopUI421(){
+  try{
+    var els=document.querySelectorAll('.topbar,#tabbar,#tab-bar,.tabbar');
+    els.forEach(function(el){
+      var t=el.style.transform;
+      el.style.transform='translateZ(0)';
+      void el.offsetHeight;
+      requestAnimationFrame(function(){ el.style.transform=t||''; void el.offsetHeight; });
+    });
+    void document.body.offsetHeight;
+  }catch(e){}
+}
+function _repaintTopUIDelayed421(){
+  _repaintTopUI421();
+  [150,600,1500,3000].forEach(function(ms){ setTimeout(_repaintTopUI421,ms); });
+}
+document.addEventListener('visibilitychange',function(){ if(!document.hidden) _repaintTopUIDelayed421(); });
+window.addEventListener('pageshow',_repaintTopUIDelayed421);
+window.addEventListener('focus',_repaintTopUI421);
