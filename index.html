@@ -1926,7 +1926,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_19';
+const APP_VERSION = 'V4_20';
 
 // =========================================================
 // グローバル状態
@@ -3776,6 +3776,39 @@ if(_diagBtn21) _diagBtn21.addEventListener('click',async function(){
   lines.push('その他設定データ：'+_diag21FmtBytes(lsBytes));
   lines.push('─────────────');
   lines.push('合計：'+_diag21FmtBytes(grandTotal));
+  // V4_20: 「ブラウザの保存領域がいっぱい」警告の原因を調べるための診断(localStorageの枠・端末全体・タブごとの書込み量)
+  try{
+    lines.push('');
+    lines.push('■ 自動保存の枠(localStorage、目安5MB)');
+    var _lsTot=0,_lsKeys=[];
+    for(var _ki=0;_ki<localStorage.length;_ki++){ var _k=localStorage.key(_ki); var _sz=(_k.length+(localStorage.getItem(_k)||'').length); _lsTot+=_sz; _lsKeys.push([_k,_sz]); }
+    _lsKeys.sort(function(x,y){return y[1]-x[1];});
+    lines.push('使用中：'+_lsTot.toLocaleString()+'文字(約'+(_lsTot*2/1048576).toFixed(2)+'MB)');
+    _lsKeys.slice(0,5).forEach(function(kv){ lines.push('  '+kv[0]+'：'+kv[1].toLocaleString()+'文字'); });
+    // 実際にあとどれだけ書けるかを試す(一時データを書いてすぐ消す。他のデータには触れない)
+    var _pk='__diag_probe420', _okN=0, _cap=8000000;
+    try{
+      var _try=function(n){ try{ localStorage.setItem(_pk,new Array(n+1).join('x')); return true; }catch(e){ return false; } };
+      if(_try(_cap)) _okN=_cap; else { var lo=0,hi=_cap; while(hi-lo>20000){ var mid=(lo+hi)>>1; if(_try(mid)) lo=mid; else hi=mid; } _okN=lo; }
+    }finally{ try{ localStorage.removeItem(_pk); }catch(e){} }
+    lines.push('あと書き込める量：約'+(_okN>=_cap?_cap.toLocaleString()+'文字以上':_okN.toLocaleString()+'文字(約'+(_okN*2/1048576).toFixed(2)+'MB)')+(_okN<300000?'  ← 残りわずか。警告が出やすい状態です':''));
+    lines.push('');
+    lines.push('■ 開いているタブごとの書込み量');
+    var _tabs=openFiles.map(function(f,i){ var n=(f.strokes||[]).length, d=(f.dims||[]).length, sz=0; try{ sz=JSON.stringify(f.strokes||[]).length+JSON.stringify(f.dims||[]).length; }catch(e){} return {name:(f.currentFileName||f.name||'?')+(i===currentFileIdx?'(表示中)':''),n:n,d:d,sz:sz}; });
+    _tabs.sort(function(x,y){return y.sz-x.sz;});
+    _tabs.slice(0,12).forEach(function(t){ lines.push('  '+t.name+'：書込み'+t.n+'件・寸法'+t.d+'件 '+t.sz.toLocaleString()+'文字'); });
+    lines.push('  全'+_tabs.length+'タブ');
+    lines.push('');
+    lines.push('■ 端末・ブラウザ全体');
+    if(navigator.storage&&navigator.storage.estimate){
+      var _es=await navigator.storage.estimate();
+      lines.push('使用量：'+_diag21FmtBytes(_es.usage||0)+' / 上限：'+_diag21FmtBytes(_es.quota||0));
+    }else lines.push('使用量の取得に未対応のブラウザです');
+    if(navigator.storage&&navigator.storage.persisted){
+      var _ps=await navigator.storage.persisted();
+      lines.push('保存領域の永続化：'+(_ps?'許可済み(自動で消されにくい)':'未許可(容量が逼迫すると消されることがある)'));
+    }
+  }catch(_e420){ lines.push('(追加診断でエラー: '+_e420.message+')'); }
   box.textContent=lines.join('\n');
 });}
 // V0_129: Safari終了・バックグラウンド移行時に即時保存
