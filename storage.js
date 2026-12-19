@@ -215,7 +215,7 @@ function doSave(){
           currentFileIdx:currentFileIdx,
           files:_mStates
         }));
-      }catch(e2){ /* V3_16: 保存失敗時に前回の正常な複数タブ復元データを消さない(従来はremoveItemで全タブ復元不可になっていた) */ _lsFailNotice(); }
+      }catch(e2){ /* V3_16: 保存失敗時に前回の正常な複数タブ復元データを消さない(従来はremoveItemで全タブ復元不可になっていた) */ _lsFailNotice(e2); }
     }else{
       localStorage.removeItem(MULTI_KEY);
     }
@@ -224,19 +224,76 @@ function doSave(){
     _dvAutoSave(); // V0_127: .dxfview自動保存
     // V1_01: Supabaseへも現在ファイルの注記(strokes/dims)を自動保存（非同期・失敗しても無視）
     if(typeof _sbPushCurrentAnnotations==='function'){try{_sbPushCurrentAnnotations();}catch(e){}}
-  }catch(e){if(typeof verifyWarn==='function')verifyWarn('localStorage保存失敗'); _lsFailNotice();}
+  }catch(e){if(typeof verifyWarn==='function')verifyWarn('localStorage保存失敗');
+    // V4_18: localStorageが失敗しても、書込み(IndexedDB)と自動バックアップの保存は必ず行う(従来はここを通らず、満杯の間は何も保存されなかった)
+    try{ _dvAutoSave(); }catch(_e1){} try{ scheduleBkSave(); }catch(_e2){}
+    _lsFailNotice(e);}
 }
-// V3_16: 自動保存(localStorage)が失敗した時、無言で握りつぶさず画面下に警告を出す(60秒に1回まで・6秒で消える)
+// V3_16: 自動保存(localStorage)が失敗した時、無言で握りつぶさず画面下に警告を出す(60秒に1回まで)
+// V4_18: 失敗した時は、開いている全タブの書込みを別の保存場所(IndexedDB: dv と backups)へ緊急退避してから、
+//        実際の状態(容量不足か/別の原因か・退避できたか)を知らせる。データが消えないことを最優先にする
 var _lsFailNoticeAt=0;
-function _lsFailNotice(){
+function _lsFailNotice(err){
   try{
     var now=Date.now(); if(now-_lsFailNoticeAt<60000) return; _lsFailNoticeAt=now;
-    var d=document.createElement('div');
-    d.textContent='自動保存に失敗しました(端末の保存容量不足の可能性)。「Backup」で手動保存してください。';
-    d.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:99999;background:#c0392b;color:#fff;font-size:13px;font-weight:700;padding:10px 16px;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,.5);max-width:90vw;pointer-events:none';
-    document.body.appendChild(d); setTimeout(function(){ if(d.parentNode) d.parentNode.removeChild(d); },6000);
+    var quota=!!(err&&(err.name==='QuotaExceededError'||err.name==='NS_ERROR_DOM_QUOTA_REACHED'||err.code===22||err.code===1014));
+    var msgHead=quota?'ブラウザの保存領域がいっぱいで、自動保存できませんでした。':'自動保存に失敗しました'+(err&&err.name?'('+err.name+')':'')+'。';
+    _showSaveNotice418(msgHead+'書込みを別の保存場所へ退避しています…','#c0392b',6000);
+    _emergencySaveAll417().then(function(r){
+      var tail=(r.ok>0&&r.fail===0)?'書込みは別の保存場所(IndexedDB)に退避済みです。':(r.ok>0?'一部のタブの退避に失敗しました。':'退避にも失敗しました。');
+      _showSaveNotice418(msgHead+tail+'念のため「Backup」で書き出してください。', r.fail===0&&r.ok>0?'#b9770e':'#c0392b', 12000);
+    });
   }catch(e){}
 }
+function _showSaveNotice418(text,bg,ms){
+  try{
+    var old=document.getElementById('_saveNotice418'); if(old&&old.parentNode) old.parentNode.removeChild(old);
+    var d=document.createElement('div'); d.id='_saveNotice418';
+    d.textContent=text;
+    d.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:99999;background:'+bg+';color:#fff;font-size:13px;font-weight:700;padding:10px 16px;border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.5);max-width:90vw;line-height:1.5;';
+    d.addEventListener('click',function(){ if(d.parentNode) d.parentNode.removeChild(d); });
+    document.body.appendChild(d); setTimeout(function(){ if(d.parentNode) d.parentNode.removeChild(d); },ms||6000);
+  }catch(e){}
+}
+// V4_18: 開いている全タブの書込み(strokes/dims)を IndexedDB(dv)と自動バックアップ(backups)へ即時保存する。
+//        localStorage が満杯でも、IndexedDB は別枠のため保存できることが多い。{ok:成功タブ数, fail:失敗タブ数}を返す
+function _emergencySaveAll417(){
+  return new Promise(function(resolve){
+    var ok=0,fail=0;
+    try{
+      if(typeof openFiles==='undefined'||!openFiles.length||typeof _dvOpenIdb!=='function'){ resolve({ok:0,fail:0}); return; }
+      _dvOpenIdb(function(err,db){
+        if(err||!db){ resolve({ok:0,fail:openFiles.length}); return; }
+        var jobs=openFiles.map(function(f){
+          return new Promise(function(res){
+            try{
+              var fk=f.fileKey||(typeof _fileKey==='function'?_fileKey(f.currentFileName,f.fileSize):null)||f.currentFileName||f.name;
+              if(!fk){ res(null); return; }
+              var st=(f.strokes||[]).map(function(x){return x.pts?Object.assign({},x,{pts:x.pts.slice()}):Object.assign({},x);});
+              var dm=(f.dims||[]).slice();
+              var rec={fk:fk,format:'dxfview',version:1,fileName:f.currentFileName||f.name||'',fileSize:f.fileSize||0,savedAt:new Date().toISOString(),dims:dm,strokes:st};
+              var tx=db.transaction('dv','readwrite'); tx.objectStore('dv').put(rec);
+              tx.oncomplete=function(){ try{ if(typeof _bkPut==='function') _bkPut(fk,dm.slice(),st.slice()); }catch(e){} res(true); };
+              tx.onerror=tx.onabort=function(){ res(false); };
+            }catch(e){ res(false); }
+          });
+        });
+        Promise.all(jobs).then(function(rs){ rs.forEach(function(r){ if(r===true) ok++; else if(r===false) fail++; }); resolve({ok:ok,fail:fail}); });
+      });
+    }catch(e){ resolve({ok:ok,fail:fail+1}); }
+  });
+}
+// V4_18: IndexedDB への書込み保存(dv)が失敗した時も、無言にせず知らせる(60秒に1回まで)。1回だけ3秒後に再試行する
+var _idbFailNoticeAt=0, _dvRetry418=0;
+function _idbFailNotice418(){
+  try{
+    if(!_dvRetry418){ _dvRetry418=1; setTimeout(function(){ _dvRetry418=0; try{ _dvAutoSave(); }catch(e){} },3000); }
+    var now=Date.now(); if(now-_idbFailNoticeAt<60000) return; _idbFailNoticeAt=now;
+    _showSaveNotice418('書込みデータの保存(IndexedDB)に失敗しました。再試行します。続くようなら「Backup」で書き出してください。','#c0392b',8000);
+  }catch(e){}
+}
+// V4_18: ブラウザに「この保存領域は自動で消さないで」と依頼する(容量が逼迫しても書込みデータが勝手に削除されにくくなる)
+try{ if(navigator.storage&&navigator.storage.persist) navigator.storage.persist(); }catch(e){}
 
 // =========================================================
 // ファイルを IndexedDB へ保存（V0_114: localStorageから移行）
@@ -817,9 +874,9 @@ function _dvAutoSave(){
         var tx=db.transaction('dv','readwrite');
         tx.objectStore('dv').put(_rec);
         tx.oncomplete=function(){if(typeof verify==='function')verify('IDB保存成功',{fk:fk});};
-        tx.onerror=function(ev){if(typeof verifyWarn==='function')verifyWarn('IDB保存失敗',{fk:fk,err:String(ev.target.error)});console.warn('[dxfview auto-save] tx error',ev.target.error);};
+        tx.onerror=tx.onabort=function(ev){if(typeof verifyWarn==='function')verifyWarn('IDB保存失敗',{fk:fk,err:String(ev.target&&ev.target.error)});console.warn('[dxfview auto-save] tx error',ev.target&&ev.target.error);_idbFailNotice418();};
       }catch(er){
-        if(isRetry){console.warn('[dxfview auto-save] put error(retry)',er);return;}
+        if(isRetry){console.warn('[dxfview auto-save] put error(retry)',er);_idbFailNotice418();return;}
         _dvIdbConn=null;
         _dvOpenIdb(function(err2,db2){
           if(err2){console.warn('[dxfview auto-save] reopen error',err2);return;}
@@ -828,7 +885,7 @@ function _dvAutoSave(){
       }
     }
     _dvOpenIdb(function(err,db){
-      if(err){if(typeof verifyWarn==='function')verifyWarn('IDB保存失敗(open)',{fk:fk});console.warn('[dxfview auto-save] open error',err);return;}
+      if(err){if(typeof verifyWarn==='function')verifyWarn('IDB保存失敗(open)',{fk:fk});console.warn('[dxfview auto-save] open error',err);_idbFailNotice418();return;}
       _dvPut(db,false);
     });
   }catch(e){console.warn('[dxfview auto-save]',e);}
