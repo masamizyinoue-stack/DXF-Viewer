@@ -42,7 +42,7 @@ var shapeToolState={drawing:false,tool:null,start:null,cur:null};
 // 事前に全ファイル検索して確認済みの新規値のみを使う。
 // V2_108: 雲印(cloud)を図形ツールに追加。既存のcurrentTool値と衝突しないことを
 // 確認済みの新規値'cloud'を使う。
-function _isShapeTool(t){return t==='rect'||t==='arrow'||t==='circle'||t==='ellipse'||t==='cloud'||t==='hvline'||t==='line';}
+function _isShapeTool(t){if(t==='hl') return (typeof currentHLShape!=='undefined'&&currentHLShape!=='free'); /* V4_27: 蛍光ペン+図形選択中 */ return t==='rect'||t==='arrow'||t==='circle'||t==='ellipse'||t==='cloud'||t==='hvline'||t==='line';}
 
 // ── V3_04: 計測系「状態機械」ツール(IPX/DIM/LP/LL/LLEN/ANG)の一元管理 ──────
 // 改善点1対応: 「サブ窓で文字/図形/なげわが使えない」系の不具合(V3_01〜V3_03)が
@@ -136,6 +136,29 @@ function _shapeEdgePts(a,b,segs){ // aから始まりb手前まで(bは含まな
 // 併せて、矢尻の開き角度も27度→32度に広げ(25-30度の目安よりやや広めにして
 // 実物の矢印らしい"末広がり"を強調)、長さ上限を軸長の50%に制限して矢印全体が
 // 短すぎる場合に矢尻だけが軸より長くなる逆転現象も防止する。
+// V4_27: 蛍光ペンで描く図形の形('free'=従来の自由線。それ以外は図形)。端末ごとに記憶
+var currentHLShape=(function(){try{var v=localStorage.getItem('dxfHLShape427');return ['rect','arrow','circle','ellipse','cloud','line','hvline'].indexOf(v)>=0?v:'free';}catch(e){return 'free';}})();
+function _syncHLShapeUI427(){document.querySelectorAll('.hs-btn').forEach(function(x){x.classList.toggle('active',x.getAttribute('data-hs')===currentHLShape);});}
+document.addEventListener('click',function(ev){
+  var b=ev.target&&ev.target.closest?ev.target.closest('.hs-btn'):null; if(!b) return;
+  currentHLShape=b.getAttribute('data-hs')||'free';
+  try{localStorage.setItem('dxfHLShape427',currentHLShape);}catch(e){}
+  _syncHLShapeUI427();
+  if(typeof showGuide==='function') showGuide(currentHLShape==='free'?'蛍光ペン: 自由線':'蛍光ペン: 図形を描きます(ドラッグ)',1500);
+});
+document.addEventListener('DOMContentLoaded',_syncHLShapeUI427);
+// V4_25: 図形の矢印の先端(矢尻)の大きさ(倍率)。図形ポップアップの「矢印の先端の大きさ」で選ぶ。端末ごとに記憶
+var currentArrowHeadScale=(function(){try{var v=parseFloat(localStorage.getItem('dxfArrowHeadScale425'));return (v>0&&v<=5)?v:1;}catch(e){return 1;}})();
+document.addEventListener('click',function(ev){
+  var b=ev.target&&ev.target.closest?ev.target.closest('.ah-btn[data-ah]'):null; if(!b) return;
+  var v=parseFloat(b.getAttribute('data-ah')); if(!(v>0)) return;
+  currentArrowHeadScale=v;
+  try{localStorage.setItem('dxfArrowHeadScale425',String(v));}catch(e){}
+  document.querySelectorAll('.ah-btn[data-ah]').forEach(function(x){x.classList.toggle('active',x===b);});
+});
+document.addEventListener('DOMContentLoaded',function(){
+  document.querySelectorAll('.ah-btn[data-ah]').forEach(function(x){x.classList.toggle('active',parseFloat(x.getAttribute('data-ah'))===currentArrowHeadScale);});
+});
 function _shapeArrowPts(p0,p1,lwWorld,headScale){ // V4_07: headScale=矢尻の大きさの倍率(省略=1。引出線は0.5)
   var dx=p1.x-p0.x,dy=p1.y-p0.y;
   var len=Math.hypot(dx,dy);
@@ -148,6 +171,7 @@ function _shapeArrowPts(p0,p1,lwWorld,headScale){ // V4_07: headScale=矢尻の�
     var _lwRef97=(typeof fitScale!=='undefined'&&fitScale>0)?fitScale:((typeof scale!=='undefined'&&scale>0)?scale:1);
     // V2_103: 図形は専用のcurrentShapeLWを使う(ペンのcurrentLWとは独立)
     var _lw97=(typeof currentShapeLW!=='undefined')?currentShapeLW:((typeof currentLW!=='undefined')?currentLW:1);
+    if(typeof shapeToolState!=='undefined'&&shapeToolState&&shapeToolState.hlMode&&typeof currentHL_LW!=='undefined') _lw97=currentHL_LW; // V4_27
     lwWorld=_lw97/_lwRef97;
   }
   // V3_106: 「矢印の線の長さで矢尻の大きさが変わるのを固定したい」との要望に対応。
@@ -260,7 +284,7 @@ function _shapeBuildPts(tool,p0,p1){
     return _shapePolygonPts(cx,cy,rx,ry);
   }
   if(tool==='arrow'){
-    return _shapeArrowPts(p0,p1);
+    return _shapeArrowPts(p0,p1,null,currentArrowHeadScale);
   }
   if(tool==='cloud'){
     return _shapeCloudPts(p0,p1);
@@ -282,7 +306,8 @@ function _shapeBuildPts(tool,p0,p1){
 // 2点だけを記録し、pointerup(またはtouchend)時にptsを計算してストロークを確定する。
 function _shapePointerDown(wx,wy){
   shapeToolState.drawing=true;
-  shapeToolState.tool=currentTool;
+  shapeToolState.hlMode=(currentTool==='hl'); // V4_27: 蛍光ペンで描く図形
+  shapeToolState.tool=(currentTool==='hl')?currentHLShape:currentTool;
   shapeToolState.start={x:wx,y:wy};
   shapeToolState.cur={x:wx,y:wy};
   scheduleOverlay();
@@ -295,11 +320,13 @@ function _shapePointerMove(wx,wy){
 function _shapePointerUp(){
   if(!shapeToolState.drawing) return;
   var tool=shapeToolState.tool,p0=shapeToolState.start,p1=shapeToolState.cur;
+  var _hlMode427=!!shapeToolState.hlMode;
   shapeToolState.drawing=false;shapeToolState.tool=null;shapeToolState.start=null;shapeToolState.cur=null;
   if(!p0||!p1){scheduleOverlay();return;}
   var distPx=Math.hypot(p1.x-p0.x,p1.y-p0.y)*scale;
   if(distPx<SHAPE_MIN_DRAG_PX){scheduleOverlay();return;} // 誤タップ(ほぼ動かさず離した)は確定しない
   var pts=_shapeBuildPts(tool,p0,p1);
+  shapeToolState.hlMode=false;
   if(!pts||pts.length<2){scheduleOverlay();return;}
   snapshot();
   // ①既存のpen/hlストロークと全く同じ形の通常ストロークとして追加(新しいストローク
@@ -313,7 +340,9 @@ function _shapePointerUp(){
   // (drawAnnotation/_hpDrawStrokes170/_hpDrawStrokesPdfLib190のCatmull-Rom風
   // midpoint-quadratic補間)を適用せず、鋭角を保った直線描画(lineJoin='miter')に
   // 切り替えるための目印として使う(V2_96見た目バグ修正)
-  strokes.push({pts:pts,color:{...currentShapeColor},lw:currentShapeLW,page:_curPage(),shapeType:tool});
+  var _shapeStroke426={pts:pts,color:{...currentShapeColor},lw:currentShapeLW,page:_curPage(),shapeType:tool};
+  if(_hlMode427){ _shapeStroke426.color={...currentHL_Color}; _shapeStroke426.lw=currentHL_LW; _shapeStroke426.hl=true; _shapeStroke426.hlOpacity=currentHLAlpha; } // V4_27: 蛍光ペンの色・線幅・濃度で描く
+  strokes.push(_shapeStroke426);
   if(typeof verify==='function')verify('図形追加',{tool:tool,len:strokes.length});
   scheduleOverlay();doSave(); // なげわ・ペンと同様、確定時に即時保存
 }

@@ -412,6 +412,8 @@ body.settings-open #settingsPanel{transform:translateX(0)}
   border:1.5px solid var(--border);background:transparent;color:var(--text);cursor:pointer;
   -webkit-tap-highlight-color:transparent;min-width:0}
 .lw-btn.active{border-color:var(--accent);color:var(--accent);background:rgba(46,204,113,.1)}
+.ah-btn{height:40px;border-radius:8px;font-size:13px;font-weight:600;border:1.5px solid var(--border);background:transparent;color:var(--text);cursor:pointer;-webkit-tap-highlight-color:transparent;min-width:0}
+.ah-btn.active{border-color:var(--accent);color:var(--accent);background:rgba(46,204,113,.1)}
 #layerModal{display:none;position:fixed;inset:0;z-index:500;
   background:rgba(0,0,0,.7);align-items:center;justify-content:center}
 #layerModal.open{display:flex}
@@ -1241,6 +1243,15 @@ body.settings-open #settingsPanel{transform:translateX(0)}
     <button class="lw-btn" data-lw="7">7</button>
     <button class="lw-btn" data-lw="10">10</button>
   </div>
+  <!-- V4_25: 矢印の先端(矢尻)の大きさ。新しく描く矢印に反映(描いた後の矢印は変わらない) -->
+  <div class="co-label">矢印の先端の大きさ</div>
+  <div class="co-lw" id="arrowHeadBtns425">
+    <button class="ah-btn" data-ah="0.5">小</button>
+    <button class="ah-btn" data-ah="0.75">やや小</button>
+    <button class="ah-btn active" data-ah="1">標準</button>
+    <button class="ah-btn" data-ah="1.5">大</button>
+    <button class="ah-btn" data-ah="2.2">特大</button>
+  </div>
 </div>
 <div id="tabBarRow">
   <button id="tabScrollLeftBtn" class="tab-scroll-btn" title="左へスクロール">‹</button>
@@ -1688,6 +1699,21 @@ body.settings-open #settingsPanel{transform:translateX(0)}
       <button class="hl-alpha-btn" data-alpha="90">90%</button>
     </div>
   </div>
+  <!-- V4_27: 蛍光ペンで図形を描く。蛍光色・蛍光線幅・濃度の設定をそのまま使い、自由線以外を選ぶと
+       ドラッグで図形(四角・矢印・丸など)を半透明で描く -->
+  <div class="co-hl-section">
+    <div class="co-label">蛍光の形</div>
+    <div class="co-lw" id="hlShapeBtns427">
+      <button class="ah-btn hs-btn active" data-hs="free">自由線</button>
+      <button class="ah-btn hs-btn" data-hs="rect">四角</button>
+      <button class="ah-btn hs-btn" data-hs="arrow">矢印</button>
+      <button class="ah-btn hs-btn" data-hs="circle">丸</button>
+      <button class="ah-btn hs-btn" data-hs="ellipse">楕円</button>
+      <button class="ah-btn hs-btn" data-hs="cloud">雲印</button>
+      <button class="ah-btn hs-btn" data-hs="line">直線</button>
+      <button class="ah-btn hs-btn" data-hs="hvline">水鉛線</button>
+    </div>
+  </div>
   <!-- V1_214: 寸法(計測)色選択は#measureToolPopupへ移設した(計測ツール選択と同じ
        ポップアップにまとめて表示するため)。ここには残さない -->
   <div class="co-eraser-section">
@@ -1924,7 +1950,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
      初回書出時に読み込まれるため変更なし(exportPdfMergedHybrid190側は元々_loadJPFont()を
      呼んでいなかったため、こちらもV2_57で呼ぶよう修正済み。export.js側のコメント参照) -->
 <script src="export.js?v=270"></script>
-<script src="tool.js?v=280"></script>
+<script src="tool.js?v=283"></script>
 <script src="verify.js?v=257"></script>
 <!-- V1_195: SHXストローク文字認識(独立モジュール)。参照グリフデータ→認識エンジンの順で読む -->
 <script src="shxGlyphs.js?v=257"></script>
@@ -1936,7 +1962,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_24';
+const APP_VERSION = 'V4_27';
 
 // =========================================================
 // グローバル状態
