@@ -1962,7 +1962,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_29';
+const APP_VERSION = 'V4_30';
 
 // =========================================================
 // グローバル状態
@@ -2033,6 +2033,11 @@ var eraserPos=null;
 var selectedImage=null;
 var dragImageStart=null;
 var isPen=false;
+// V4_30: Apple Pencil(ペン先)で操作している間は、線・点・円周を拾う範囲(吸着範囲)を半分に狭めて、
+// ペン先の真下にあるものが選ばれやすいようにする(従来は24〜30pxと広く、少し離れた線や点が選ばれてペン先からずれて感じた)。
+// 指・マウスの時は従来のまま
+function _pickPx430(base){ return (typeof isPen!=='undefined'&&isPen)?Math.max(10,base*0.5):base; }
+
 var mouseDown=false,lastMX=0,lastMY=0,panning=false;
 var pinchDist=null,pinchMid=null;
 // V1_18: ダブルタップ全体表示用（パン中の単純タップのみ対象。詳細はtool.js touchend参照）
@@ -5421,7 +5426,7 @@ function distToSeg(px,py,x1,y1,x2,y2){
 }
 function snapAt(wx,wy){
   if(!doc) return null;
-  const sr=24/scale;
+  const sr=_pickPx430(24)/scale;
   const BN={int:sr*0.55,end:sr*0.35,ten:sr*0.40,cen:sr*0.20,mid:sr*0.05};
   let best=null,bestScore=sr;
   function check(x,y,type){
@@ -5593,7 +5598,7 @@ function formatDim(d){
     if(!doc) return base;
     if(perfMode) return base; // V0_120: 大容量DXF時は拡張スナップをスキップ
     var extras=[];
-    var sr=24/scale;
+    var sr=_pickPx430(24)/scale;
     var sen=doc.sen||[], enko=doc.enko||[];
 
     // 円-直線交点
@@ -5917,7 +5922,7 @@ function findEnkoAt(wx,wy){
 
 function findNearestCircleEdge(wx,wy){
   if(!doc||!doc.enko) return null;
-  var THRESH=24/scale; // 円周から24px以内
+  var THRESH=_pickPx430(24)/scale; // 円周から24px以内(ペン先の時は12px)
   var best=null,bd=Infinity;
   doc.enko.forEach(function(e){
     if(hiddenLayers&&hiddenLayers.has(e.layer)) return;
@@ -6101,7 +6106,7 @@ function computeFoot(line,pt){
 
 // ─ 最近傍線 ─────────────────────────────────────────
 function findNearestSen(wx,wy){
-  var sr=30/scale,best=null,bestDist=sr;
+  var sr=_pickPx430(30)/scale,best=null,bestDist=sr;
   if(doc&&doc.sen){
     for(var i=0;i<doc.sen.length;i++){
       var e=doc.sen[i];
@@ -7021,7 +7026,7 @@ function resetLLEN(){
 // tilt/楕円にも正しく対応する)
 function _llenFindNearestEnko226(wx,wy){
   if(!doc||!doc.enko) return null;
-  var sr=30/scale,best=null,bestDist=sr;
+  var sr=_pickPx430(30)/scale,best=null,bestDist=sr;
   for(var i=0;i<doc.enko.length;i++){
     var e=doc.enko[i];
     if(hiddenLayers.has(e.layer)) continue;
