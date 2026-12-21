@@ -726,6 +726,29 @@ function _ldCleanOrphans109(){
   var keep=strokes.filter(function(s){ return s.isText||!s.ldId||have[s.ldId]; });
   if(keep.length!==strokes.length){ strokes=keep; if(typeof openFiles!=='undefined'&&currentFileIdx>=0&&openFiles[currentFileIdx]) openFiles[currentFileIdx].strokes=strokes; }
 }
+// V4_28: 寸法文字の「見た目の大きさ(箱)」を基準にした当たり判定。拡大すると寸法文字は大きくなるのに、
+// 判定範囲(従来は文字位置を中心とした固定px半径)は変わらず、文字の端が判定外になっていたため、
+// 寸法文字の実際の大きさ(幅・高さ・回転)の箱までの距離で判定できるようにした
+var _dimMeasureCtx428=null;
+function _dimTextBoxScreen428(d){
+  if(!d||d.tx===undefined||d.ty===undefined||!d.text) return null;
+  var c=w2s(d.tx,d.ty);
+  var fSize=getDimFontSize(d,1);
+  var fixedRatio=1; if(dimensionTextMode==='fixed'&&d.worldFontH) fixedRatio=(d.worldFontH*scale)/17;
+  var gap=(dimensionTextMode==='fixed'?8:5)*fixedRatio;
+  if(!_dimMeasureCtx428) _dimMeasureCtx428=document.createElement('canvas').getContext('2d');
+  _dimMeasureCtx428.font='bold '+fSize+'px sans-serif';
+  var tw=_dimMeasureCtx428.measureText(String(d.text)).width;
+  return {sx:c[0],sy:c[1],ang:d.tangle||0,hw:tw/2,top:-gap-fSize,bot:-gap};
+}
+// 画面座標(px,py)から寸法文字の箱までの距離(px)。箱の中は0。箱が作れない時はInfinity
+function _dimTextBoxDist428(d,px,py){
+  var b=_dimTextBoxScreen428(d); if(!b) return Infinity;
+  var dx=px-b.sx, dy=py-b.sy, ca=Math.cos(b.ang), sa=Math.sin(b.ang);
+  var lx=dx*ca+dy*sa, ly=-dx*sa+dy*ca;
+  var ex=Math.max(Math.abs(lx)-b.hw,0), ey=Math.max(b.top-ly,ly-b.bot,0);
+  return Math.hypot(ex,ey);
+}
 function eraseAt(wx,wy){
   const r=ERASER_RADIUS_PX/scale;
   // V1_65: 現在表示中のページ(_curPage())のstrokes/dimsのみを消しゴム対象にする。
@@ -736,7 +759,8 @@ function eraseAt(wx,wy){
   // (s.x,s.y)が消しゴム半径内かどうかで判定するよう分岐を追加した
   strokes=strokes.filter(s=>(s.page||1)!==cur||(s.pts?!s.pts.some(p=>Math.hypot(p.x-wx,p.y-wy)<r):Math.hypot(s.x-wx,s.y-wy)>=r));
   _ldCleanOrphans109(); // V4_09
-  dims=dims.filter(d=>(d.page||1)!==cur||Math.hypot(d.tx-wx,d.ty-wy)>=r);
+  var _es428=w2s(wx,wy); // V4_28: 寸法文字の大きさ(箱)に消しゴム円が触れたら消す(従来の文字位置中心の判定も残す)
+  dims=dims.filter(d=>(d.page||1)!==cur||(Math.hypot(d.tx-wx,d.ty-wy)>=r&&!(_dimTextBoxDist428(d,_es428[0],_es428[1])<ERASER_RADIUS_PX)));
   // V0_140: filter後は新配列になるためopenFiles[]に明示同期
   if(typeof openFiles!=='undefined'&&currentFileIdx>=0&&openFiles[currentFileIdx]){
     openFiles[currentFileIdx].strokes=strokes;

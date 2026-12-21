@@ -136,6 +136,49 @@ function _saveToolSettings69(){
     }));
   }catch(e){}
 }
+// V4_29: 複数ファイルを開いた時の自動保存失敗(localStorage容量超過)対策。
+//   従来は開いている全ファイルの書込みを、小さな保存場所(localStorage: MULTI_KEY)へ毎回まとめて書いていたため、
+//   枚数が増えると容量を超えて自動保存に失敗していた。実際に書込みを触れるのは表示中の1ファイルだけなので、
+//   表示中ではないファイルの書込みは、容量の大きい別の保存場所(IndexedDB: dv)へ移し、
+//   「IndexedDBに確かに書けた」と確認できた内容だけ、MULTI_KEY側の書込みを省略する(省略した印: wIdb=内容の指紋)。
+//   復元時は、省略されたファイルの書込みをIndexedDB(dv)から戻す。確認前の内容は従来通りMULTI_KEYに入れる(消えない)
+function _wsHash429(f){
+  var j=JSON.stringify([f.strokes||[],f.dims||[]]);
+  var h=5381; for(var i=0;i<j.length;i++){ h=((h<<5)+h+j.charCodeAt(i))|0; }
+  return j.length+':'+(h>>>0);
+}
+function _wsFk429(f){
+  return f.fileKey||(typeof _fileKey==='function'?_fileKey(f.currentFileName||f.name,f.fileSize||0):null)||f.currentFileName||f.name||'';
+}
+function _wsIdbPut429(f,hash){
+  if(f._wPending429===hash) return;
+  f._wPending429=hash;
+  try{
+    var fk=_wsFk429(f); if(!fk){ f._wPending429=null; return; }
+    var st=(f.strokes||[]).map(function(x){return x.pts?Object.assign({},x,{pts:x.pts.slice()}):Object.assign({},x);});
+    var dm=(f.dims||[]).slice();
+    _dvOpenIdb(function(err,db){
+      if(err||!db){ f._wPending429=null; return; }
+      try{
+        var rec={fk:fk,format:'dxfview',version:1,fileName:f.currentFileName||f.name||'',fileSize:f.fileSize||0,savedAt:new Date().toISOString(),dims:dm,strokes:st,wHash429:hash};
+        var tx=db.transaction('dv','readwrite'); tx.objectStore('dv').put(rec);
+        tx.oncomplete=function(){ f._wIdbHash429=hash; if(f._wPending429===hash) f._wPending429=null; };
+        tx.onerror=tx.onabort=function(){ if(f._wPending429===hash) f._wPending429=null; };
+      }catch(e){ f._wPending429=null; }
+    });
+  }catch(e){ f._wPending429=null; }
+}
+function _wsIdbGet429(fk){
+  return new Promise(function(resolve){
+    try{
+      _dvOpenIdb(function(err,db){
+        if(err||!db){ resolve(null); return; }
+        try{ var g=db.transaction('dv','readonly').objectStore('dv').get(fk); g.onsuccess=function(){ resolve(g.result||null); }; g.onerror=function(){ resolve(null); }; }
+        catch(e){ resolve(null); }
+      });
+    }catch(e){ resolve(null); }
+  });
+}
 function doSave(){
   // V2_17: 複数/単一ファイルオープン処理中(_isOpeningFileBusy)は、currentFileIdxと
   // currentFileNameが一時的に食い違う瞬間があるため、doSave()を実行するとタブへの
@@ -197,10 +240,15 @@ function doSave(){
     }
     // V0_112: マルチファイル保存
     if(typeof openFiles!=='undefined'&&openFiles.length>=1&&typeof openFilesBufs!=='undefined'){ // V3_61: 1件のみでも保存する(従来は2件以上のみ。1件だけ開いた状態で別PDFを開くと、前のファイルがタブから消えていた)
-      var _mStates=openFiles.map(function(f){
+      var _mStates=openFiles.map(function(f,_fi429){
+        // V4_29: 表示中ではないファイルは、IndexedDBへの保存を確認できた内容だけ書込みを省略する(確認前は従来通り入れる)
+        var _h429=_wsHash429(f), _omit429=false;
+        if(_fi429!==currentFileIdx&&((f.strokes&&f.strokes.length)||(f.dims&&f.dims.length))){
+          if(f._wIdbHash429===_h429) _omit429=true; else _wsIdbPut429(f,_h429);
+        }
         return {
           name:f.name,currentFileName:f.currentFileName,fileKey:f.fileKey||null,
-          strokes:f.strokes||[],dims:f.dims||[],
+          strokes:_omit429?[]:(f.strokes||[]),dims:_omit429?[]:(f.dims||[]),wIdb:_omit429?_h429:undefined,
           savedViews:f.savedViews||[null,null,null,null,null],
           hiddenLayersArr:f.hiddenLayersArr||[],
           tx:f.tx||0,ty:f.ty||0,scale:f.scale||1,fitScale:f.fitScale||1,
@@ -424,6 +472,17 @@ async function tryRestore(){
     if(_mr){
       const _md=JSON.parse(_mr);
       if(_md.files&&_md.files.length>=1){ // V3_61
+        // V4_29: 書込みを省略して保存したファイル(wIdb)は、IndexedDB(dv)から書込みを戻す
+        var _lost429=[];
+        for(var _hi=0;_hi<_md.files.length;_hi++){
+          var _hf=_md.files[_hi];
+          if(!_hf||!_hf.wIdb) continue;
+          var _rec429=await _wsIdbGet429(_hf.fileKey||'');
+          if(!_rec429&&typeof _fileKey==='function') _rec429=await _wsIdbGet429(_fileKey(_hf.currentFileName||_hf.name,_hf.fileSize||0));
+          if(_rec429){ _hf.strokes=_rec429.strokes||[]; _hf.dims=_rec429.dims||[]; }
+          else { _lost429.push(_hf.currentFileName||_hf.name||''); }
+        }
+        if(_lost429.length&&typeof showGuide==='function') setTimeout(function(){ showGuide('書込みを読み込めなかったファイルがあります: '+_lost429.join(' / ')+'(自動バックアップから復元してください)',8000); },1500);
         var _restored=[];
         var _rbufs=[];
         var _activeLocal=-1;

@@ -1937,7 +1937,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="utils.js?v=257"></script>
 <script src="ui.js?v=258"></script>
 <script src="dialog.js?v=261"></script>
-<script src="storage.js?v=263"></script>
+<script src="storage.js?v=264"></script>
 <!-- V2_57: 「ページを開いてすぐファイルを開くと遅い(特にネットワークが遅いホスティング先で顕著)」
      の対応。このNotoSansJP.js(約3MB、HD-PDF書出でのみ使用するフォントデータ)を他の全スクリプトより
      前で同期読み込みしていたため、ダウンロードが遅い環境ではこのファイル1つのせいで、後続の
@@ -1950,7 +1950,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
      初回書出時に読み込まれるため変更なし(exportPdfMergedHybrid190側は元々_loadJPFont()を
      呼んでいなかったため、こちらもV2_57で呼ぶよう修正済み。export.js側のコメント参照) -->
 <script src="export.js?v=270"></script>
-<script src="tool.js?v=283"></script>
+<script src="tool.js?v=284"></script>
 <script src="verify.js?v=257"></script>
 <!-- V1_195: SHXストローク文字認識(独立モジュール)。参照グリフデータ→認識エンジンの順で読む -->
 <script src="shxGlyphs.js?v=257"></script>
@@ -1962,7 +1962,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_27';
+const APP_VERSION = 'V4_29';
 
 // =========================================================
 // グローバル状態
@@ -2532,6 +2532,10 @@ function drawOverlay(){
         octx.beginPath();
         octx.arc(_dph228[0],_dph228[1],_dimPickRHb228,0,Math.PI*2);
         octx.fill();
+        // V4_28: 寸法文字の大きさ(箱)の判定範囲も重ねて表示
+        var _bx428=(typeof _dimTextBoxScreen428==='function')?_dimTextBoxScreen428(_ddh228):null;
+        if(_bx428){ octx.save(); octx.translate(_bx428.sx,_bx428.sy); octx.rotate(_bx428.ang);
+          octx.fillRect(-_bx428.hw-10,_bx428.top-10,_bx428.hw*2+20,(_bx428.bot-_bx428.top)+20); octx.restore(); }
       }
       octx.restore();
     }
@@ -9567,6 +9571,9 @@ function _tapPickText(sx0,sy0){
         if((_dd211.page||1)!==_curPgDim211) continue;
         var _dp211=w2s(_dd211.tx,_dd211.ty);
         var _ddist211=Math.hypot(sx0-_dp211[0],sy0-_dp211[1]);
+        // V4_28: 寸法文字の大きさ(箱)までの距離でも判定する(拡大時に文字の端が判定外にならないように)
+        var _dbox428=(typeof _dimTextBoxDist428==='function')?_dimTextBoxDist428(_dd211,sx0,sy0):Infinity;
+        if(_dbox428<10) _ddist211=Math.min(_ddist211,_dbox428);
         if(_ddist211<_dimPickR211 && _ddist211<_dimBestD211){_dimBestD211=_ddist211;_dimBest211=_dd211;}
       }
       if(_dimBest211){
@@ -10863,7 +10870,7 @@ function _dimTextHit(sx,sy){
     if(_dtd.tx===undefined||_dtd.ty===undefined) continue;
     if((_dtd.page||1)!==_curPgH65) continue;
     var _dts=w2s(_dtd.tx,_dtd.ty);
-    if(Math.hypot(sx-_dts[0],sy-_dts[1])<r) return _dti;
+    if(Math.hypot(sx-_dts[0],sy-_dts[1])<r||(typeof _dimTextBoxDist428==='function'&&_dimTextBoxDist428(_dtd,sx,sy)<10)) return _dti; // V4_28: 寸法文字の大きさ(箱)でも判定
   }
   return -1;
 }
