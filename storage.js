@@ -163,7 +163,7 @@ function _wsIdbPut429(f,hash){
         var rec={fk:fk,format:'dxfview',version:1,fileName:f.currentFileName||f.name||'',fileSize:f.fileSize||0,savedAt:new Date().toISOString(),dims:dm,strokes:st,wHash429:hash};
         var tx=db.transaction('dv','readwrite'); tx.objectStore('dv').put(rec);
         tx.oncomplete=function(){ f._wIdbHash429=hash; if(f._wPending429===hash) f._wPending429=null; };
-        tx.onerror=tx.onabort=function(){ if(f._wPending429===hash) f._wPending429=null; };
+        tx.onerror=tx.onabort=function(){ if(f._wPending429===hash) f._wPending429=null; _dvResetConn440(); };
       }catch(e){ f._wPending429=null; }
     });
   }catch(e){ f._wPending429=null; }
@@ -345,12 +345,30 @@ function _emergencySaveAll417(){
   });
 }
 // V4_18: IndexedDB への書込み保存(dv)が失敗した時も、無言にせず知らせる(60秒に1回まで)。1回だけ3秒後に再試行する
-var _idbFailNoticeAt=0, _dvRetry418=0;
-function _idbFailNotice418(){
+var _idbFailNoticeAt=0, _dvRetry418=0, _dvRetryN440=0, _idbFailActive440=false;
+// V4_40: 失敗した時は 3秒→10秒→30秒 と最大3回、接続を作り直して再試行する(従来は1回だけで、壊れた接続を使い回していた)。
+//        通知に失敗の種類を出し、保存できた時は「復旧しました」と知らせる
+function _idbFailNotice418(err){
   try{
-    if(!_dvRetry418){ _dvRetry418=1; setTimeout(function(){ _dvRetry418=0; try{ _dvAutoSave(); }catch(e){} },3000); }
+    _idbFailActive440=true;
+    var delays=[3000,10000,30000];
+    if(!_dvRetry418&&_dvRetryN440<delays.length){
+      _dvRetry418=1; var d=delays[_dvRetryN440++];
+      setTimeout(function(){ _dvRetry418=0; try{ _dvResetConn440(); _dvAutoSave(); }catch(e){} },d);
+    }
     var now=Date.now(); if(now-_idbFailNoticeAt<60000) return; _idbFailNoticeAt=now;
-    _showSaveNotice418('書込みデータの保存(IndexedDB)に失敗しました。再試行します。続くようなら「Backup」で書き出してください。','#c0392b',8000);
+    var nm=err&&err.name?String(err.name):''; var quota=(nm==='QuotaExceededError'||(err&&err.code===22));
+    var head=quota?'保存領域がいっぱいで、書込みデータ(IndexedDB)を保存できません。':'書込みデータの保存(IndexedDB)に失敗しました'+(nm?'('+nm+')':'')+'。接続を作り直して再試行します。';
+    _showSaveNotice418(head+'続くようなら「Backup」で書き出してください。','#c0392b',8000);
+  }catch(e){}
+}
+// V4_40: 保存に成功した時。失敗後の復旧なら、赤い警告を消して緑で知らせる
+function _idbOk440(){
+  try{
+    _dvRetryN440=0;
+    if(!_idbFailActive440) return;
+    _idbFailActive440=false; _idbFailNoticeAt=0;
+    _showSaveNotice418('書込みデータの保存が復旧しました。','#1e8449',3500);
   }catch(e){}
 }
 // V4_18: ブラウザに「この保存領域は自動で消さないで」と依頼する(容量が逼迫しても書込みデータが勝手に削除されにくくなる)
@@ -910,6 +928,10 @@ var _DV_IDB_NAME='dxfViewerDxfviewDB';
 // 長時間の編集セッションで同様の問題が起きうるため、同じ対策（接続キャッシュ＋
 // onclose検知による自動再接続）をこちらにも適用した
 var _dvIdbConn=null;
+// V4_40: IndexedDB保存が失敗した後も、壊れた接続を使い回して失敗し続けないよう、失敗時は接続を捨てて作り直す
+function _dvResetConn440(){
+  try{ if(_dvIdbConn){ var c=_dvIdbConn; _dvIdbConn=null; try{ c.close(); }catch(e){} } }catch(e){ _dvIdbConn=null; }
+}
 function _dvOpenIdb(cb){
   if(_dvIdbConn){cb(null,_dvIdbConn);return;}
   var req=indexedDB.open(_DV_IDB_NAME,1);
@@ -917,6 +939,7 @@ function _dvOpenIdb(cb){
   req.onsuccess=function(e){
     _dvIdbConn=e.target.result;
     _dvIdbConn.onclose=function(){_dvIdbConn=null;};
+    _dvIdbConn.onversionchange=function(){ _dvResetConn440(); };
     cb(null,_dvIdbConn);
   };
   req.onerror=function(e){cb(e.target.error,null);};
@@ -947,19 +970,19 @@ function _dvAutoSave(){
       try{
         var tx=db.transaction('dv','readwrite');
         tx.objectStore('dv').put(_rec);
-        tx.oncomplete=function(){if(typeof verify==='function')verify('IDB保存成功',{fk:fk});};
-        tx.onerror=tx.onabort=function(ev){if(typeof verifyWarn==='function')verifyWarn('IDB保存失敗',{fk:fk,err:String(ev.target&&ev.target.error)});console.warn('[dxfview auto-save] tx error',ev.target&&ev.target.error);_idbFailNotice418();};
+        tx.oncomplete=function(){if(typeof verify==='function')verify('IDB保存成功',{fk:fk});_idbOk440();};
+        tx.onerror=tx.onabort=function(ev){var _er=(ev&&ev.target&&ev.target.error)||tx.error;if(typeof verifyWarn==='function')verifyWarn('IDB保存失敗',{fk:fk,err:String(_er)});console.warn('[dxfview auto-save] tx error',_er);_dvResetConn440();_idbFailNotice418(_er);};
       }catch(er){
-        if(isRetry){console.warn('[dxfview auto-save] put error(retry)',er);_idbFailNotice418();return;}
+        if(isRetry){console.warn('[dxfview auto-save] put error(retry)',er);_idbFailNotice418(er);return;}
         _dvIdbConn=null;
         _dvOpenIdb(function(err2,db2){
-          if(err2){console.warn('[dxfview auto-save] reopen error',err2);return;}
+          if(err2){console.warn('[dxfview auto-save] reopen error',err2);_idbFailNotice418(err2);return;}
           _dvPut(db2,true);
         });
       }
     }
     _dvOpenIdb(function(err,db){
-      if(err){if(typeof verifyWarn==='function')verifyWarn('IDB保存失敗(open)',{fk:fk});console.warn('[dxfview auto-save] open error',err);_idbFailNotice418();return;}
+      if(err){if(typeof verifyWarn==='function')verifyWarn('IDB保存失敗(open)',{fk:fk});console.warn('[dxfview auto-save] open error',err);_idbFailNotice418(err);return;}
       _dvPut(db,false);
     });
   }catch(e){console.warn('[dxfview auto-save]',e);}

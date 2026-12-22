@@ -223,7 +223,7 @@ tr.excel-sort-row td{font-weight:700;background:#ffd6e8;border-top:2px solid #d8
 /* V1_234: 記憶VIEWポップアップ(ヘッダー「記憶VIEW」ボタンでトグル、M_Viewer_V7.09の
    #vbm-pop相当)。1〜5の単一ボタン方式：空きスロットはタップで保存、保存済みは
    タップでジャンプ・長押しで上書き保存/リセットメニュー(既存の_showMemMenuを流用) */
-#vbmPop{display:none;position:fixed;right:10px;top:120px;z-index:496;
+#vbmPop{display:none;position:fixed;right:10px;top:120px;z-index:5600;
   flex-direction:column;align-items:center;gap:8px;
   background:rgba(10,14,20,.88);border:1.5px solid rgba(0,212,255,0.4);border-radius:16px;
   padding:10px 8px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
@@ -370,7 +370,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
   -webkit-tap-highlight-color:transparent}
 .sp-danger-btn:active{background:rgba(192,57,43,.22)}
 /* V0_143: #ver-labelはsp-header内spanのinline styleで完結。旧ブロック用ルールは削除 */
-#colorOverlay{display:none;position:fixed;z-index:400;top:0;left:0;
+#colorOverlay{display:none;position:fixed;z-index:5600;top:0;left:0;
   background:var(--sb-bg);border:1px solid var(--border);border-radius:16px;
   padding:14px 16px;min-width:252px;max-height:80vh;overflow-y:auto;
   box-shadow:0 8px 32px rgba(0,0,0,.65);flex-direction:column;gap:14px}
@@ -491,7 +491,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
    V1_214: ポップアップ内にツール選択(1段目)＋計測線の色選択(2段目、.co-dim-colors、
    旧#colorOverlayの.co-dim-sectionから移設)を1つにまとめた。色を選んでもポップアップは
    閉じない(ツールを選ぶまで開いたままにできる) */
-#measureToolPopup{display:none;position:fixed;z-index:400;top:0;left:0;
+#measureToolPopup{display:none;position:fixed;z-index:5600;top:0;left:0;
   background:var(--sb-bg);border:1px solid var(--border);border-radius:16px;
   padding:10px;box-shadow:0 8px 32px rgba(0,0,0,.65);flex-direction:column;gap:8px}
 #measureToolPopup.open{display:flex}
@@ -508,7 +508,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 #measureToggleBtn.tool-active{background:rgba(0,212,255,0.22);border-color:#00d4ff}
 /* V2_96: 図形ツール選択ポップアップ(#shapeToolPopup)。#measureToolPopupと全く同じ
    見た目・位置合わせ方式(フローティング、ボタン直下)を踏襲する */
-#shapeToolPopup{display:none;position:fixed;z-index:400;top:0;left:0;
+#shapeToolPopup{display:none;position:fixed;z-index:5600;top:0;left:0;
   background:var(--sb-bg);border:1px solid var(--border);border-radius:16px;
   padding:10px;box-shadow:0 8px 32px rgba(0,0,0,.65);flex-direction:column;gap:8px;
   min-width:300px;max-height:80vh;overflow-y:auto} /* V2_97: 色/太さ選択を追加したため#colorOverlayと同じ最小幅・スクロールにする */
@@ -530,7 +530,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 /* V2_96: ヘッダーの図形ボタンは、選択中(いずれかの図形ツールがcurrentTool)の時だけ
    枠に色を付ける(#measureToggleBtn.tool-activeと同じ水色glow) */
 /* V3_107: 選択ツール(なげわ/文字選択)の切替ポップアップ。選択ボタンを選択中にもう一度押すと開く */
-#selModePopup103{display:none;position:fixed;z-index:400;top:0;left:0;background:var(--sb-bg);border:1px solid var(--border);border-radius:16px;padding:10px;box-shadow:0 8px 32px rgba(0,0,0,.65);flex-direction:column;gap:8px;min-width:200px}
+#selModePopup103{display:none;position:fixed;z-index:5600;top:0;left:0;background:var(--sb-bg);border:1px solid var(--border);border-radius:16px;padding:10px;box-shadow:0 8px 32px rgba(0,0,0,.65);flex-direction:column;gap:8px;min-width:200px}
 #selModePopup103.open{display:flex}
 #selModePopup103 .sm-row{display:flex;gap:8px}
 #selModePopup103 .sm-btn{position:relative;flex:1;min-width:84px;padding:10px 8px;border-radius:10px;border:1px solid var(--border);background:rgba(255,255,255,.05);color:var(--text,#e8eef5);font-size:14px;font-weight:600;cursor:pointer}
@@ -1954,7 +1954,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="utils.js?v=257"></script>
 <script src="ui.js?v=258"></script>
 <script src="dialog.js?v=261"></script>
-<script src="storage.js?v=264"></script>
+<script src="storage.js?v=265"></script>
 <!-- V2_57: 「ページを開いてすぐファイルを開くと遅い(特にネットワークが遅いホスティング先で顕著)」
      の対応。このNotoSansJP.js(約3MB、HD-PDF書出でのみ使用するフォントデータ)を他の全スクリプトより
      前で同期読み込みしていたため、ダウンロードが遅い環境ではこのファイル1つのせいで、後続の
@@ -1979,7 +1979,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_38';
+const APP_VERSION = 'V4_40';
 
 // =========================================================
 // グローバル状態
