@@ -891,6 +891,18 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 .tb-tool-btn[data-key],.tb-btn[data-key]{position:relative}
 .tb-tool-btn[data-key]::after,.tb-btn[data-key]::after{content:attr(data-key);position:absolute;top:-3px;right:-3px;min-width:12px;height:12px;line-height:12px;box-sizing:border-box;padding:0 2px;border-radius:3px;background:#2a3347;border:1px solid #4a5a75;color:#9fb3c8;font-size:9px;font-weight:700;font-family:Consolas,monospace;text-align:center;pointer-events:none}
 @media (pointer:coarse){#printBtn{display:none!important}#imageToolBtn72{display:none!important}} /* V3_107/V3_107 */
+
+/* V4_32: ガイドは図面に固定(拡大縮小・移動に追従)。ガイドの絵は#ov(重ね描き)に描き、ここは操作用の「持ち手」だけ。
+   持ち手(上のバー・右下の角)以外は書込みを邪魔しない */
+#gpBar432,#gpCorner432{position:fixed;z-index:8;display:none}
+#gpBar432{pointer-events:auto;touch-action:none;align-items:center;gap:5px;height:36px;padding:0 8px;background:rgba(40,70,110,.92);border:1px solid #5aa0d8;border-radius:8px;color:#cfe4f8;font-size:12px;cursor:grab;width:max-content;user-select:none;-webkit-user-select:none}
+#gpBar432.dragging{cursor:grabbing}
+#gpBar432 .gp-grip{font-weight:700;white-space:nowrap}
+#gpBar432 .gp-sz,#gpBar432 .gp-x,#gpBar432 .gp-zm,#gpBar432 .gp-pct{height:26px;min-width:30px;border-radius:6px;border:1px solid #5aa0d8;background:transparent;color:#cfe4f8;font-size:13px;cursor:pointer;touch-action:manipulation}
+#gpBar432 .gp-pct{height:26px;min-width:52px;border-radius:6px;border:1px solid #5aa0d8;background:rgba(90,160,216,.18);color:#fff;font-size:13px;font-weight:700;cursor:pointer;touch-action:manipulation}
+#gpBar432 .gp-sz.active{background:#5aa0d8;color:#0b1a2a;font-weight:700}
+#gpBar432 .gp-x{margin-left:6px}
+#gpCorner432{pointer-events:auto;touch-action:none;width:30px;height:30px;border-radius:8px;background:rgba(40,70,110,.92);border:1px solid #5aa0d8;color:#cfe4f8;font-size:16px;line-height:28px;text-align:center;cursor:nwse-resize;user-select:none;-webkit-user-select:none}
 </style>
 </head>
 <body>
@@ -1118,6 +1130,11 @@ body.settings-open #settingsPanel{transform:translateX(0)}
   <span class="tb-tool-label" style="font-size:8px;letter-spacing:-.5px;white-space:nowrap;">キャプチャ</span>
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3"/><path d="M16 4h3a1 1 0 0 1 1 1v3"/><path d="M20 16v3a1 1 0 0 1-1 1h-3"/><path d="M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3"/></svg>
 </button>
+  <!-- V4_31: ガイド(手書きで文字を書く時の目安)の表示ON/OFFボタン -->
+  <button class="tb-btn" id="gridPaperBtn431" title="ガイド(手書き用の目安)" style="border:2px solid #5aa0d8">
+  <span class="tb-tool-label">ガイド</span>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="1"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+  </button>
   <button class="tb-btn" id="calcBtn" title="計算機" style="border:2px solid #8b5a2b"> <!-- V0_158: 計算機ボタン（M_Viewer仕様） / V1_54: 茶色枠 -->
   <span class="tb-tool-label">計算機</span>
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="11" x2="8" y2="11.01"/><line x1="12" y1="11" x2="12" y2="11.01"/><line x1="16" y1="11" x2="16" y2="11.01"/><line x1="8" y1="15" x2="8" y2="15.01"/><line x1="12" y1="15" x2="12" y2="15.01"/><line x1="16" y1="15" x2="16" y2="15.01"/><line x1="8" y1="19" x2="8" y2="19.01"/><line x1="12" y1="19" x2="12" y2="19.01"/><line x1="16" y1="19" x2="16" y2="19.01"/></svg>
@@ -1962,7 +1979,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_30';
+const APP_VERSION = 'V4_38';
 
 // =========================================================
 // グローバル状態
@@ -2269,6 +2286,7 @@ function drawOverlay(){
   octx.save();
   octx.scale(dpr,dpr);
   const W=ov.width/dpr, H=ov.height/dpr;
+  if(typeof _drawGridPaper431==='function'){ try{ _drawGridPaper431(octx); }catch(_gp){} } // V4_32: ガイド(図面に固定)
   // Images
   for(const img of images){
     const[sx,sy]=w2s(img.wx,img.wy);
@@ -11164,6 +11182,130 @@ function _dimTextDragUp(){
     window.dispatchEvent(new Event('resize')); window.dispatchEvent(new Event('orientationchange'));
     window.scrollTo(0,0); $('hzBox422').textContent='④を実行しました。直りましたか?';
   });
+})();
+
+// V4_32: ガイド(手書き文字の目安)。図面に固定(拡大縮小・移動に追従)。ガイドの絵は drawOverlay が _drawGridPaper431 で描く。
+//   上のバーをつまんで移動、「−」「＋」と右下の角のドラッグでガイド自体を拡大縮小、大・中・小でマス数(中=横13×縦10)を選ぶ
+var _gp432={vis:false,size:'M',wx:0,wy:0,cw:1,cw0:1,placed:false,fileKey:''};
+// V4_33: 大=マス数が多い(範囲が広い) / 中=横13×縦10 / 小=マス数が少ない(範囲が狭い)。1マスの大きさは「倍率」で変える
+var _GP_SIZES432={L:{cols:20,rows:15,label:'大'},M:{cols:13,rows:10,label:'中'},S:{cols:9,rows:7,label:'小'}};
+function _drawGridPaper431(c){
+  var g=_gp432; if(!g.vis||!g.placed||typeof w2s!=='function') return;
+  var S=_GP_SIZES432[g.size],cell=g.cw*scale; if(!(cell>2)) return;
+  var p=w2s(g.wx,g.wy),x0=p[0],y0=p[1],W=S.cols*cell,H=S.rows*cell;
+  var vw=window.innerWidth,vh=window.innerHeight;
+  if(x0>vw||y0>vh||x0+W<0||y0+H<0) return;
+  c.save();
+  var line='rgba(70,120,190,0.55)',dot='rgba(70,120,190,0.40)';
+  c.strokeStyle=line;c.lineWidth=1;c.beginPath();
+  for(var r=0;r<=S.rows;r++){var y=Math.round(y0+r*cell)+0.5;if(y<-2||y>vh+2)continue;c.moveTo(Math.max(x0,-2),y);c.lineTo(Math.min(x0+W,vw+2),y);}
+  c.stroke();
+  c.setLineDash([2,4]);c.beginPath();
+  for(var k=0;k<=S.cols;k++){var x=Math.round(x0+k*cell)+0.5;if(x<-2||x>vw+2)continue;c.moveTo(x,Math.max(y0,-2));c.lineTo(x,Math.min(y0+H,vh+2));}
+  c.stroke();c.setLineDash([]);
+  if(cell>=10){
+    // V4_36: 点を大きく(丸・半径は1マスの大きさに合わせて1.4〜3px)、濃さも少し上げた
+    var dr=1.0; // V4_37: 点は直径2px固定(V4_36は約2.8px)
+    c.fillStyle='rgba(70,120,190,0.55)';
+    for(var rr=0;rr<S.rows;rr++){var ry=y0+rr*cell;if(ry+cell<0||ry>vh)continue;
+      for(var cc=0;cc<S.cols;cc++){var rx=x0+cc*cell;if(rx+cell<0||rx>vw)continue;
+        for(var i=1;i<=3;i++)for(var j=1;j<=3;j++){c.beginPath();c.arc(rx+cell*i/4,ry+cell*j/4,dr,0,6.2832);c.fill();}}}
+  }
+  // V4_38: ガイドの範囲が分かるよう、ごく薄い外枠(実線・細い・淡い青)を付ける。書込みの邪魔にならない程度の濃さ
+  c.setLineDash([]);c.strokeStyle='rgba(70,120,190,0.45)';c.lineWidth=1;
+  c.strokeRect(Math.round(x0)+0.5,Math.round(y0)+0.5,Math.round(W),Math.round(H));
+  c.restore();
+}
+(function(){
+  var KEY='dxfGridPaper432',g=_gp432;
+  try{var o=JSON.parse(localStorage.getItem(KEY)||'null');if(o){g.vis=!!o.vis;if(_GP_SIZES432[o.size])g.size=o.size;}}catch(e){}
+  var bar=document.createElement('div');bar.id='gpBar432';
+  var grip=document.createElement('span');grip.className='gp-grip';grip.textContent='✥ ガイド(つまんで移動)';bar.appendChild(grip);
+  var szBtns={};
+  ['L','M','S'].forEach(function(k){var b=document.createElement('button');b.type='button';b.className='gp-sz';b.textContent=_GP_SIZES432[k].label;b.title='マス数: 横'+_GP_SIZES432[k].cols+'×縦'+_GP_SIZES432[k].rows;b.addEventListener('click',function(e){e.stopPropagation();g.size=k;save();refresh();});szBtns[k]=b;bar.appendChild(b);});
+  function mkBtn(cls,txt,title,fn){var b=document.createElement('button');b.type='button';b.className=cls;b.textContent=txt;b.title=title;b.addEventListener('click',function(e){e.stopPropagation();fn();});bar.appendChild(b);return b;}
+  mkBtn('gp-zm','－','ガイドを小さく(10%ずつ)',function(){zoomPct(-10);});
+  var pctBtn=mkBtn('gp-pct','100%','ガイドの倍率(押すと100%に戻る)',function(){setPct(100);});
+  mkBtn('gp-zm','＋','ガイドを大きく(10%ずつ)',function(){zoomPct(10);});
+  mkBtn('gp-x','✕','ガイドを閉じる',function(){g.vis=false;save();refresh();});
+  var corner=document.createElement('div');corner.id='gpCorner432';corner.textContent='⤡';corner.title='ドラッグでガイドを拡大縮小';
+  document.body.appendChild(bar);document.body.appendChild(corner);
+  function save(){try{localStorage.setItem(KEY,JSON.stringify({vis:g.vis,size:g.size}));}catch(e){}}
+  function curKey(){try{return (typeof currentFileName!=='undefined'?currentFileName:'')+'|'+(typeof _curPage==='function'?_curPage():1);}catch(e){return '';}}
+  function place(){ // 現在の画面の見える範囲に置く。V4_37: 100%=1マス33.6px(V4_36の2倍。V4_34でV4_33の30%=16.8pxにした後の2倍)
+    var w=s2w(160,120);g.wx=w[0];g.wy=w[1];g.cw=33.6/scale;g.cw0=g.cw;g.placed=true;g.fileKey=curKey();
+  }
+  // V4_33: ガイドの倍率(%)。置いた時の大きさ=100%。左上を固定して拡大縮小する
+  function pctNow(){return g.cw0>0?Math.round(g.cw/g.cw0*100):100;}
+  function setPct(p){p=Math.max(10,Math.min(1000,p));g.cw=g.cw0*p/100;refresh();}
+  function zoomPct(d){setPct(pctNow()+d);}
+  var last={tx:null,ty:null,scale:null};
+  function layout(){
+    var S=_GP_SIZES432[g.size],cell=g.cw*scale,p=w2s(g.wx,g.wy);
+    var x=p[0],y=p[1],W=S.cols*cell,H=S.rows*cell;
+    // 持ち手(バー・角)は図面の表示エリア(ツールバーの下)の中に寄せて、いつでもつかめるようにする
+    var area=document.getElementById('cv').getBoundingClientRect();
+    var ax0=area.left,ay0=area.top,ax1=area.right,ay1=area.bottom;
+    var bw=bar.offsetWidth||330,bx=Math.max(ax0+4,Math.min(ax1-bw-4,x)),by=Math.max(ay0+4,Math.min(ay1-44,y-40));
+    bar.style.left=bx+'px';bar.style.top=by+'px';
+    var cx=Math.max(ax0+4,Math.min(ax1-34,x+W-15)),cy=Math.max(ay0+4,Math.min(ay1-34,y+H-15));
+    corner.style.left=cx+'px';corner.style.top=cy+'px';
+  }
+  function refresh(){
+    if(g.vis&&!g.placed) place();
+    bar.style.display=g.vis?'flex':'none';corner.style.display=g.vis?'block':'none';
+    var b=document.getElementById('gridPaperBtn431');if(b)b.style.background=g.vis?'rgba(90,160,216,0.28)':'';
+    ['L','M','S'].forEach(function(k){szBtns[k].classList.toggle('active',g.size===k);});
+    pctBtn.textContent=pctNow()+'%';
+    if(g.vis)layout();
+    if(typeof scheduleOverlay==='function')scheduleOverlay();
+  }
+  // つまんで移動: 画面上の移動量を図面の座標に直して動かす(拡大縮小しても図面に対して固定)
+  var drag=null;
+  bar.addEventListener('pointerdown',function(e){
+    if(e.target.closest('button'))return;
+    drag={id:e.pointerId,sx:e.clientX,sy:e.clientY,wx:g.wx,wy:g.wy};
+    try{bar.setPointerCapture(e.pointerId);}catch(_e){}
+    bar.classList.add('dragging');e.preventDefault();e.stopPropagation();
+  });
+  bar.addEventListener('pointermove',function(e){
+    if(!drag||e.pointerId!==drag.id)return;
+    g.wx=drag.wx+(e.clientX-drag.sx)/scale;g.wy=drag.wy-(e.clientY-drag.sy)/scale;
+    refresh();e.preventDefault();
+  });
+  function end(){if(!drag)return;drag=null;bar.classList.remove('dragging');}
+  bar.addEventListener('pointerup',end);bar.addEventListener('pointercancel',end);
+  // 右下の角をドラッグして拡大縮小(左上固定)
+  var cd=null;
+  corner.addEventListener('pointerdown',function(e){
+    var S=_GP_SIZES432[g.size];
+    cd={id:e.pointerId,sx:e.clientX,sy:e.clientY,cw:g.cw,W:S.cols*g.cw*scale,H:S.rows*g.cw*scale};
+    try{corner.setPointerCapture(e.pointerId);}catch(_e){}
+    e.preventDefault();e.stopPropagation();
+  });
+  corner.addEventListener('pointermove',function(e){
+    if(!cd||e.pointerId!==cd.id)return;
+    var f=(((cd.W+(e.clientX-cd.sx))/cd.W)+((cd.H+(e.clientY-cd.sy))/cd.H))/2;
+    g.cw=Math.max(g.cw0*0.1,Math.min(g.cw0*10,cd.cw*Math.max(f,0.05)));refresh();e.preventDefault();
+  });
+  function cend(){cd=null;}
+  corner.addEventListener('pointerup',cend);corner.addEventListener('pointercancel',cend);
+  ['touchstart','touchmove','touchend','mousedown'].forEach(function(t){bar.addEventListener(t,function(e){e.stopPropagation();},{passive:true});corner.addEventListener(t,function(e){e.stopPropagation();},{passive:true});});
+  var tb=document.getElementById('gridPaperBtn431');
+  if(tb)tb.addEventListener('click',function(){g.vis=!g.vis;if(g.vis&&g.placed){ // ガイドが画面の外にある時は見える所へ置き直す
+      var p=w2s(g.wx,g.wy);if(p[0]>innerWidth-40||p[1]>innerHeight-40||p[0]<-2000||p[1]<-2000)g.placed=false;}
+    save();refresh();});
+  // 拡大縮小・移動(ビューの変化)に、持ち手と重ね描きを追従させる。別ファイル/別ページに切り替えたら置き直す
+  (function loop(){
+    if(g.vis){
+      var k=curKey();if(g.placed&&g.fileKey&&k!==g.fileKey){g.placed=false;}
+      if(!g.placed){place();refresh();}
+      else if(last.tx!==tx||last.ty!==ty||last.scale!==scale){last.tx=tx;last.ty=ty;last.scale=scale;layout();if(typeof scheduleOverlay==='function')scheduleOverlay();}
+    }
+    requestAnimationFrame(loop);
+  })();
+  window.addEventListener('resize',function(){if(g.vis)layout();});
+  setTimeout(refresh,300);
 })();
 </script>
 </body>
