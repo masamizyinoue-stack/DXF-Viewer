@@ -1979,7 +1979,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_40';
+const APP_VERSION = 'V4_41';
 
 // =========================================================
 // グローバル状態
@@ -11232,8 +11232,14 @@ function _drawGridPaper431(c){
   document.body.appendChild(bar);document.body.appendChild(corner);
   function save(){try{localStorage.setItem(KEY,JSON.stringify({vis:g.vis,size:g.size}));}catch(e){}}
   function curKey(){try{return (typeof currentFileName!=='undefined'?currentFileName:'')+'|'+(typeof _curPage==='function'?_curPage():1);}catch(e){return '';}}
-  function place(){ // 現在の画面の見える範囲に置く。V4_37: 100%=1マス33.6px(V4_36の2倍。V4_34でV4_33の30%=16.8pxにした後の2倍)
-    var w=s2w(160,120);g.wx=w[0];g.wy=w[1];g.cw=33.6/scale;g.cw0=g.cw;g.placed=true;g.fileKey=curKey();
+  function place(pct){ // 現在の画面の見える範囲の中央に置く。V4_37: 100%=1マス33.6px / V4_41: 表示する度に画面中央へ(倍率pctは引き継ぐ)
+    pct=pct||100;
+    g.cw0=33.6/scale;g.cw=g.cw0*pct/100;
+    var S=_GP_SIZES432[g.size],W=S.cols*33.6*pct/100,H=S.rows*33.6*pct/100;
+    var a=document.getElementById('cv').getBoundingClientRect();
+    var sx=(a.left+a.right)/2-W/2, sy=(a.top+a.bottom)/2-H/2;
+    sx=Math.max(a.left+8,sx); sy=Math.max(a.top+48,sy); // 大きすぎる時は左上寄せ(持ち手バーが見える位置)
+    var w=s2w(sx,sy);g.wx=w[0];g.wy=w[1];g.placed=true;g.fileKey=curKey();
   }
   // V4_33: ガイドの倍率(%)。置いた時の大きさ=100%。左上を固定して拡大縮小する
   function pctNow(){return g.cw0>0?Math.round(g.cw/g.cw0*100):100;}
@@ -11292,8 +11298,9 @@ function _drawGridPaper431(c){
   corner.addEventListener('pointerup',cend);corner.addEventListener('pointercancel',cend);
   ['touchstart','touchmove','touchend','mousedown'].forEach(function(t){bar.addEventListener(t,function(e){e.stopPropagation();},{passive:true});corner.addEventListener(t,function(e){e.stopPropagation();},{passive:true});});
   var tb=document.getElementById('gridPaperBtn431');
-  if(tb)tb.addEventListener('click',function(){g.vis=!g.vis;if(g.vis&&g.placed){ // ガイドが画面の外にある時は見える所へ置き直す
-      var p=w2s(g.wx,g.wy);if(p[0]>innerWidth-40||p[1]>innerHeight-40||p[0]<-2000||p[1]<-2000)g.placed=false;}
+  if(tb)tb.addEventListener('click',function(){g.vis=!g.vis;
+    if(g.vis){ // V4_41: 表示する度に、その時の画面表示の中央へ置く(倍率はそのまま)
+      var pc=g.placed?pctNow():100; place(pc);}
     save();refresh();});
   // 拡大縮小・移動(ビューの変化)に、持ち手と重ね描きを追従させる。別ファイル/別ページに切り替えたら置き直す
   (function loop(){
