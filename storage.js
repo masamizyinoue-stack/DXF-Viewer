@@ -112,7 +112,12 @@ function _lsIdbGetP(name,lsKey){
 // =========================================================
 // 自動保存スケジュール
 // =========================================================
-function scheduleSave(){_ssDirty448();clearTimeout(saveTimer);saveTimer=setTimeout(doSave,800);if(typeof verify==='function')verify('scheduleSave');}
+// V4_49: 手が止まって0.8秒後に保存。書き続けている間も最長3秒ごとに保存する(保存に時間がかかる重い図面では自動で間隔を空ける)
+var _saveFirst449=0, _saveCost449=0;
+function _saveRun449(){ _saveFirst449=0; var t=performance.now(); doSave(); _saveCost449=performance.now()-t; }
+function scheduleSave(){_ssDirty448();clearTimeout(saveTimer);var _n=Date.now();if(!_saveFirst449)_saveFirst449=_n;
+  var _max=Math.max(3000,Math.min(15000,_saveCost449*20));
+  saveTimer=setTimeout(_saveRun449,Math.max(0,Math.min(800,_saveFirst449+_max-_n)));if(typeof verify==='function')verify('scheduleSave');}
 
 // =========================================================
 // localStorage へ保存（DXFバイナリはIndexedDBへ）
@@ -295,6 +300,9 @@ function doSave(){
         // V4_29: 表示中ではないファイルは、IndexedDBへの保存を確認できた内容だけ書込みを省略する(確認前は従来通り入れる)
         var _h429=_wsHash429(f), _omit429=false, _fk448=_wsFk429(f), _has448=!!((f.strokes&&f.strokes.length)||(f.dims&&f.dims.length));
         _wsStamp448(f,_fk448,_h429,!_has448);
+        // V4_50: 書込みの多い図面(約30万文字〜)は、1枚だけでもiPadのlocalStorageの枠を使い切るため、表示中でもlocalStorageには入れず、
+        //   IndexedDBに保存できていることを確認した上で「IndexedDBを見る」印だけにする。画面を離れる時だけは、書けなくてもよい前提で中身も入れる
+        if(_fi429===currentFileIdx&&_has448&&parseInt(_h429,10)>300000&&_dvOk448[_fk448]&&_ss448.state!=='fail'&&document.visibilityState!=='hidden'&&!_unread448[_fk448]) _omit429=true;
         if(_fi429===currentFileIdx&&_has448&&_lsFull448&&_dvOk448[_fk448]===_h429&&!_unread448[_fk448]) _omit429=true; // V4_48: 満杯の時は、確認済みなら表示中の分も省く
         if(_fi429!==currentFileIdx&&((f.strokes&&f.strokes.length)||(f.dims&&f.dims.length))){
           if(f._wIdbHash429===_h429) _omit429=true; else _wsIdbPut429(f,_h429);
@@ -1264,7 +1272,7 @@ function openAutoBkRestore443(){
     tBk.style.background=src==='bk'?'#00d4ff':'transparent'; tBk.style.color=src==='bk'?'#000':'#bfe6ff';
     tSc.style.background=src==='scan'?'#00d4ff':'transparent'; tSc.style.color=src==='scan'?'#000':'#bfe6ff';
     tg.style.display=(src==='scan')?'none':''; qRow.style.display=(src==='scan')?'flex':'none';
-    note.textContent=src==='hist'?'書込みの履歴です。直近1時間は約1分ごと、24時間以内は1時間ごと、30日以内は1日ごとに残ります。閉じたファイルの分も残ります。戻す前の今の状態は別に残ります。':src==='dv'
+    note.textContent=src==='hist'?'書込みの履歴です。直近50回の保存は1回ごと(書込みの多い図面では間隔が空きます)、1時間以内は約1分ごと、24時間以内は1時間ごと、30日以内は1日ごとに残ります。閉じたファイルの分も残ります。戻す前の今の状態は別に残ります。':src==='dv'
       ?'この端末のIndexedDBに保存されている、ファイルごとの最新の書込み履歴です。「今のファイル」は、名前が同じものも含めて表示します。戻す前の今の状態は別に残ります。'
       :(src==='scan'?'このアプリの保存領域(localStorageと、この端末にある全てのIndexedDB)を端から調べ、書込みが入っている記録を全て拾います。古い版のデータが見つかることがあります。戻す前の今の状態は別に残ります。':'開いているタブのファイルについて、自動で残っているバックアップ(直近5世代・約60秒ごと)です。戻す前の今の状態は別に残ります。');
     tg.textContent=allMode?'今のファイルだけを表示':'すべてのファイルを表示';

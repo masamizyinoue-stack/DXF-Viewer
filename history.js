@@ -189,15 +189,15 @@ function _histDel448(ids){
   return new Promise(function(res){ if(!ids.length){ res(); return; } _histOpen448(function(e,db){ if(e){ res(); return; }
     try{ var tx=db.transaction(['meta','body'],'readwrite'); ids.forEach(function(i){ tx.objectStore('meta').delete(i); tx.objectStore('body').delete(i); }); tx.oncomplete=tx.onabort=function(){ res(); }; }catch(x){ res(); } }); });
 }
-// 残す版を決める(1ファイル分)。直近1時間=全部 / 24時間=1時間ごと / 30日=1日ごと。
+// 残す版を決める(1ファイル分)。直近50版=全部 / 1時間=1分ごと / 24時間=1時間ごと / 30日=1日ごと。
 // 次は必ず残す: 新しい5版、中身のある最新の版、書込みが大きく減る直前の版(30日間)
 function _histThin448(list,now){
   var l=list.slice().sort(function(a,b){return b.ts-a.ts||b.id-a.id;}), keep={}, seen={}, H=3600000, D=24*H;
   var full=l.find(function(m){return m.ns+m.nd>0;}); if(full) keep[full.id]=2;
   l.forEach(function(m,i){
-    if(i<5) keep[m.id]=2;
     var age=now-m.ts, k=null;
-    if(age<=H) k='a'+m.id; else if(age<=D) k='h'+Math.floor(m.ts/H); else if(age<=30*D){ var d=new Date(m.ts); k='d'+d.getFullYear()+'-'+d.getMonth()+'-'+d.getDate(); }
+    if(i<5) keep[m.id]=2; else if(i<50&&age<=30*D) keep[m.id]=1; // V4_49: 直近50版はそのまま残す
+    if(age<=H) k='m'+Math.floor(m.ts/60000); else if(age<=D) k='h'+Math.floor(m.ts/H); else if(age<=30*D){ var d=new Date(m.ts); k='d'+d.getFullYear()+'-'+d.getMonth()+'-'+d.getDate(); }
     if(k&&!seen[k]){ seen[k]=1; keep[m.id]=keep[m.id]||1; }
     var nx=l[i-1]; // 1つ新しい版
     if(nx&&age<=30*D&&!m.label&&(m.ns+m.nd)>0&&(nx.ns+nx.nd)<(m.ns+m.nd)*0.5) keep[m.id]=2;
@@ -228,7 +228,7 @@ async function _histAddNow448(fk,name,j,label,ts,force,n){
       var tx=db.transaction(['meta','body'],'readwrite'), q=tx.objectStore('meta').add({fk:fk,name:name,ts:ts||Date.now(),ns:ns,nd:nd,hash:hash,len:j.length,label:label||''});
       q.onsuccess=function(){ tx.objectStore('body').put({id:q.result,data:j}); };
       tx.oncomplete=function(){ res(); }; tx.onabort=function(){ rej(tx.error||new Error('abort')); }; }); });
-    try{ await _histCleanup448(fk,_HIST_MAX448); }catch(e){}
+    if(Date.now()-_histClean449>30000){ _histClean449=Date.now(); try{ await _histCleanup448(fk,_HIST_MAX448); }catch(e){} } // 整理は30秒に1回まで
     return true;
   }catch(e){
     _histReset448();
@@ -236,24 +236,26 @@ async function _histAddNow448(fk,name,j,label,ts,force,n){
     console.warn('[履歴] 追記失敗',e); throw e;
   }
 }
-// 同じファイルは1分に1版まで。画面を離れる時はすぐ書く
+// V4_49: 保存のたびに1版。書込みの多い図面は、動作と容量のため間隔を空ける。画面を離れる時はすぐ書く
+var _histClean449=0;
+function _histGap449(len){ return len<300000?0:len<1000000?5000:len<3000000?20000:60000; }
 var _histPend448={}, _histLast448={}, _histTimer448=null;
 function _histNote448(fk,name,j,hash){
   var L=_histLast448[fk]; if(L&&L.hash===hash){ delete _histPend448[fk]; return; }
   var q=JSON.parse(j), n=q[0].length+q[1].length, P=_histPend448[fk];
   if(!L&&!P&&!n) return; // 書込みの無い図面を開いただけ
-  if(P&&n<P.n*0.5){ // 1分待っている間に大きく減った → 減る前の版を先に残す
+  if(P&&n<P.n*0.5){ // 次の版を待っている間に大きく減った → 減る前の版を先に残す
     delete _histPend448[fk]; _histAdd448(fk,P.name,P.j,'',P.at).catch(function(){}); }
   _histPend448[fk]={name:name,j:j,hash:hash,n:n,at:Date.now()}; _histFlush448(document.visibilityState==='hidden');
 }
 function _histFlush448(now){
   clearTimeout(_histTimer448); var wait=Infinity;
   Object.keys(_histPend448).forEach(function(fk){
-    var L=_histLast448[fk], left=L?60000-(Date.now()-L.at):0, p=_histPend448[fk];
+    var L=_histLast448[fk], p=_histPend448[fk], left=L?(L.fail?30000:_histGap449(p.j.length))-(Date.now()-L.at):0;
     if(!now&&left>0){ wait=Math.min(wait,left); return; }
     delete _histPend448[fk]; _histLast448[fk]={hash:p.hash,at:Date.now()};
     _histAdd448(fk,p.name,p.j,'',p.at).then(function(){ _ss448.hist=true; _ssRender448(); },function(){
-      _ss448.hist=false; _ssRender448(); _histLast448[fk]={hash:null,at:Date.now()}; if(!_histPend448[fk]) _histPend448[fk]=p; _histFlush448(false); });
+      _ss448.hist=false; _ssRender448(); _histLast448[fk]={hash:null,at:Date.now(),fail:true}; if(!_histPend448[fk]) _histPend448[fk]=p; _histFlush448(false); });
   });
   if(wait<Infinity) _histTimer448=setTimeout(function(){ _histFlush448(false); },wait+50);
 }
