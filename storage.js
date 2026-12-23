@@ -1245,6 +1245,10 @@ function openAutoBkRestore443(){
   var tDv=mkTab('dv','IndexedDBの書込み履歴'), tBk=mkTab('bk','自動バックアップ(直近5世代)'), tSc=mkTab('scan','保存領域を全て探す');
   var note=document.createElement('div'); note.style.cssText='font-size:12px;color:#8fa8c8;line-height:1.5'; box.appendChild(note);
   var tg=document.createElement('button'); tg.style.cssText='align-self:flex-start;padding:5px 10px;border-radius:8px;border:1px solid #4a7a9a;background:transparent;color:#bfe6ff;cursor:pointer;font-size:12px'; box.appendChild(tg);
+  var qBox=document.createElement('input'); qBox.type='text'; qBox.placeholder='検索(ファイル名・保存場所・ラベル。スペースで複数語)'; qBox.autocomplete='off';
+  qBox.style.cssText='display:none;padding:9px 10px;border-radius:9px;border:1px solid #4a7a9a;background:#0b121b;color:#cfe0f5;font-size:14px;outline:none';
+  box.appendChild(qBox);
+  var scanRows=null, scanNames=[]; // V4_46: 全探索の結果は保持し、検索欄の入力で絞り込む(再探索しない)
   var list=document.createElement('div'); list.style.cssText='overflow-y:auto;display:flex;flex-direction:column;gap:6px;min-height:80px'; box.appendChild(list);
   var close=document.createElement('button'); close.textContent='閉じる'; close.style.cssText='padding:9px;border-radius:10px;border:1px solid #3a4a68;background:transparent;color:#9fb4d4;cursor:pointer;font-size:14px';
   close.onclick=function(){ if(dlg.parentNode) dlg.parentNode.removeChild(dlg); }; box.appendChild(close);
@@ -1263,26 +1267,39 @@ function openAutoBkRestore443(){
     tDv.style.background=src==='dv'?'#00d4ff':'transparent'; tDv.style.color=src==='dv'?'#000':'#bfe6ff';
     tBk.style.background=src==='bk'?'#00d4ff':'transparent'; tBk.style.color=src==='bk'?'#000':'#bfe6ff';
     tSc.style.background=src==='scan'?'#00d4ff':'transparent'; tSc.style.color=src==='scan'?'#000':'#bfe6ff';
-    tg.style.display=(src==='scan')?'none':'';
+    tg.style.display=(src==='scan')?'none':''; qBox.style.display=(src==='scan')?'':'none';
     note.textContent=src==='dv'
       ?'この端末のIndexedDBに保存されている、ファイルごとの最新の書込み履歴です。「今のファイル」は、名前が同じものも含めて表示します。戻す前の今の状態は別に残ります。'
       :(src==='scan'?'このアプリの保存領域(localStorageと、この端末にある全てのIndexedDB)を端から調べ、書込みが入っている記録を全て拾います。古い版のデータが見つかることがあります。戻す前の今の状態は別に残ります。':'開いているタブのファイルについて、自動で残っているバックアップ(直近5世代・約60秒ごと)です。戻す前の今の状態は別に残ります。');
     tg.textContent=allMode?'今のファイルだけを表示':'すべてのファイルを表示';
     list.innerHTML=''; msgRow('読み込み中…');
     if(src==='scan'){
-      _scanAll445(function(n){ list.innerHTML=''; msgRow('調べています… '+n); },function(rows,names){
+      function showScan(){
         list.innerHTML='';
-        var sum=document.createElement('div'); sum.style.cssText='font-size:12px;color:#8fa8c8;line-height:1.5'; sum.textContent='調べたIndexedDB: '+(names.length?names.join(' / '):'(なし)')+'  ・  書込みを含む記録: '+rows.length+'件'; list.appendChild(sum);
-        if(!rows.length){ msgRow('書込みが入っている記録は、この保存領域では見つかりませんでした。','#e8a0a0'); return; }
-        rows.sort(function(a,b){ return (b.ns+b.nd)-(a.ns+a.nd); });
-        rows.forEach(function(r){
+        var words=(qBox.value||'').toLowerCase().split(/[\s　]+/).filter(Boolean);
+        var all=scanRows||[];
+        var shown=all.filter(function(r){ var hay=(r.name+' '+r.src+' '+(r.label||'')+' '+(r.ts?_bkFmtTs443(r.ts):'')).toLowerCase(); return words.every(function(w){return hay.indexOf(w)>=0;}); });
+        var sum=document.createElement('div'); sum.style.cssText='font-size:12px;color:#8fa8c8;line-height:1.5';
+        sum.textContent='調べたIndexedDB: '+(scanNames.length?scanNames.join(' / '):'(なし)')+'  ・  書込みを含む記録: '+all.length+'件'+(words.length?'(検索に一致: '+shown.length+'件)':'');
+        list.appendChild(sum);
+        if(!all.length){ msgRow('書込みが入っている記録は、この保存領域では見つかりませんでした。','#e8a0a0'); return; }
+        if(!shown.length){ msgRow('検索に一致する記録はありません。'); return; }
+        shown.forEach(function(r){
           addRow(r.name+(r.label?'  〔'+r.label+'〕':''),(r.ts?_bkFmtTs443(r.ts)+' ・ ':'')+'書込み '+r.ns+'件 / 寸法 '+r.nd+'件  ・  '+r.src,function(){
             if(!curFk||typeof openFiles==='undefined'||currentFileIdx<0){ alert('先に、書込みを戻したいファイルを開いてください'); return; }
             if(!confirm((r.name)+' の記録(書込み'+r.ns+'件・寸法'+r.nd+'件、'+r.src+')を、今開いているタブへ戻しますか？\n\n今の状態は「復元前の状態」として別に残します。')) return;
-            r.getRec(function(rec){ if(!rec){ alert('記録を読み込めませんでした'); return; } _applyRecToCurrent444(rec,'保存領域の記録から戻しました',function(){ render(); }); });
+            r.getRec(function(rec){ if(!rec){ alert('記録を読み込めませんでした'); return; } _applyRecToCurrent444(rec,'保存領域の記録から戻しました',function(){ scanRows=null; render(); }); });
           });
         });
-      });
+      }
+      qBox.oninput=showScan;
+      if(scanRows){ showScan(); }
+      else{
+        _scanAll445(function(n){ list.innerHTML=''; msgRow('調べています… '+n); },function(rows,names){
+          rows.sort(function(a,b){ return (b.ns+b.nd)-(a.ns+a.nd); });
+          scanRows=rows; scanNames=names; showScan();
+        });
+      }
     }else if(src==='dv'){
       _dvListMeta444(function(err,all){
         list.innerHTML='';
