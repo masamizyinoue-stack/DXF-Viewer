@@ -873,7 +873,7 @@ function _bkPut(fileKey,dims,strokes){
       var req2=idx.getAll(fileKey);
       req2.onerror=function(e){console.warn('[Backup] getAll failed',e.target.error);};
       req2.onsuccess=function(ev){
-        var recs=ev.target.result;
+        var recs=ev.target.result.filter(function(r){return !r.pinned;}); // V4_43: 復元で保護した世代(pinned)は5世代の数に入れず、消さない
         if(recs.length<=_BK_KEEP) return;
         recs.sort(function(a,b){return a.ts-b.ts;});
         var del=recs.slice(0,recs.length-_BK_KEEP);
@@ -987,3 +987,127 @@ function _dvAutoSave(){
     });
   }catch(e){console.warn('[dxfview auto-save]',e);}
 }
+
+
+// =========================================================
+// V4_43: 自動バックアップ(dxfViewerBackupDB/backups)から書込みを戻す画面
+//   従来は自動バックアップに直近5世代(60秒ごと)が溜まっていたが、中身を見て戻す画面が無かった。
+//   設定の「自動バックアップから戻す」で一覧(日時・書込み数)を出し、選んだ世代を今のタブへ戻す。
+//   安全策: ①戻す直前の「今の状態」を、5世代とは別枠(pinned)で必ず残す ②選んだ世代も消えないよう保護する
+//   ③戻す処理は既存の.dxfview復元(_applyDxfviewJson176)をそのまま使う(記憶ビュー/レイヤ設定は今のまま維持)
+// =========================================================
+var _BK_PIN_MAX443=20;
+function _bkCurFk443(){ return (typeof _fileKey==='function'?_fileKey(currentFileName,currentFileSize):null)||currentFileName||''; }
+function _bkListMeta443(cb){ // 全バックアップの一覧用情報(中身は読み捨て)。cb(err,[{id,fileKey,ts,ns,nd,pinned,label}])
+  _bkIdbOpen(function(err,db){
+    if(err||!db){ cb(err||new Error('open'),[]); return; }
+    var out=[];
+    try{
+      var tx=db.transaction(_BK_IDB_STORE,'readonly');
+      var req=tx.objectStore(_BK_IDB_STORE).openCursor();
+      req.onsuccess=function(e){
+        var c=e.target.result;
+        if(c){ var v=c.value||{}; out.push({id:v.id,fileKey:v.fileKey||'',ts:v.ts||0,ns:(v.strokes||[]).length,nd:(v.dims||[]).length,pinned:!!v.pinned,label:v.label||''}); c.continue(); }
+      };
+      tx.oncomplete=function(){ cb(null,out); };
+      tx.onerror=tx.onabort=function(){ cb(tx.error||new Error('tx'),out); };
+    }catch(e){ cb(e,out); }
+  });
+}
+function _bkGetById443(id,cb){
+  _bkIdbOpen(function(err,db){
+    if(err||!db){ cb(null); return; }
+    try{ var g=db.transaction(_BK_IDB_STORE,'readonly').objectStore(_BK_IDB_STORE).get(id); g.onsuccess=function(){ cb(g.result||null); }; g.onerror=function(){ cb(null); }; }
+    catch(e){ cb(null); }
+  });
+}
+function _bkPutPinned443(rec,cb){ // 保護付きで追加/更新。cb(ok)
+  _bkIdbOpen(function(err,db){
+    if(err||!db){ cb(false); return; }
+    try{
+      var tx=db.transaction(_BK_IDB_STORE,'readwrite'); tx.objectStore(_BK_IDB_STORE).put(rec);
+      tx.oncomplete=function(){ cb(true); };
+      tx.onerror=tx.onabort=function(){ cb(false); };
+    }catch(e){ cb(false); }
+  });
+}
+function _bkPrunePinned443(){
+  _bkListMeta443(function(err,list){
+    if(err) return;
+    var pins=list.filter(function(r){return r.pinned;}).sort(function(a,b){return a.ts-b.ts;});
+    if(pins.length<=_BK_PIN_MAX443) return;
+    _bkIdbOpen(function(e2,db){ if(e2||!db) return;
+      try{ var st=db.transaction(_BK_IDB_STORE,'readwrite').objectStore(_BK_IDB_STORE); pins.slice(0,pins.length-_BK_PIN_MAX443).forEach(function(r){ st.delete(r.id); }); }catch(e){}
+    });
+  });
+}
+function _bkFmtTs443(ts){ try{ var d=new Date(ts),p=function(n){return (n<10?'0':'')+n;}; return d.getFullYear()+'/'+p(d.getMonth()+1)+'/'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds()); }catch(e){ return String(ts); } }
+function _bkRestore443(meta,onDone){
+  var curFk=_bkCurFk443();
+  if(!curFk||typeof openFiles==='undefined'||currentFileIdx<0){ alert('先に、書込みを戻したいファイルを開いてください'); return; }
+  var diff=(meta.fileKey!==curFk);
+  var msg=(diff?'【注意】これは別のファイル('+meta.fileKey+')のバックアップです。\n\n':'')+
+    _bkFmtTs443(meta.ts)+' の状態(書込み'+meta.ns+'件・寸法'+meta.nd+'件)を、今開いているタブへ戻しますか？\n\n今の状態は「復元前の状態」として別に残します(あとで戻せます)。';
+  if(!confirm(msg)) return;
+  _bkGetById443(meta.id,function(rec){
+    if(!rec){ alert('バックアップを読み込めませんでした'); return; }
+    // 1) 今の状態を保護付きで残す
+    var cf=openFiles[currentFileIdx];
+    var st=(cf&&cf.strokes)?cf.strokes:strokes, dm=(cf&&cf.dims)?cf.dims:dims;
+    var pre={fileKey:curFk,ts:Date.now(),dims:dm.slice(),strokes:st.map(function(x){return x.pts?Object.assign({},x,{pts:x.pts.slice()}):Object.assign({},x);}),pinned:true,label:'復元前の状態'};
+    _bkPutPinned443(pre,function(ok){
+      if(!ok&&!confirm('今の状態を別に残すことに失敗しました。それでも戻しますか？')) return;
+      // 2) 選んだ世代も消えないよう保護
+      rec.pinned=true; if(!rec.label) rec.label='戻した世代';
+      _bkPutPinned443(rec,function(){
+        // 3) 既存の復元処理で適用(記憶ビュー・レイヤ設定は今のまま)
+        try{
+          _applyDxfviewJson176(JSON.stringify({format:'dxfview',strokes:rec.strokes||[],dims:rec.dims||[],
+            savedViews:(typeof savedViews!=='undefined'?savedViews:[]),hiddenLayers:(typeof hiddenLayers!=='undefined'?Array.from(hiddenLayers):[])}),{});
+        }catch(e){ alert('戻す処理に失敗しました: '+(e&&e.message)); return; }
+        _bkPrunePinned443();
+        if(typeof showGuide==='function') showGuide('自動バックアップから戻しました(書込み'+(rec.strokes||[]).length+'件)',3500);
+        if(onDone) onDone();
+      });
+    });
+  });
+}
+function openAutoBkRestore443(){
+  var old=document.getElementById('_autoBkDlg443'); if(old&&old.parentNode) old.parentNode.removeChild(old);
+  var curFk=_bkCurFk443(), allMode=false;
+  var dlg=document.createElement('div'); dlg.id='_autoBkDlg443';
+  dlg.style.cssText='position:fixed;inset:0;z-index:9100;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.7)';
+  var box=document.createElement('div');
+  box.style.cssText='background:#131921;border:1px solid #2a3040;border-radius:14px;padding:16px;width:560px;max-width:94vw;max-height:84vh;display:flex;flex-direction:column;gap:10px;color:#cfe0f5;font-size:13px';
+  var ttl=document.createElement('div'); ttl.style.cssText='font-weight:700;font-size:15px'; ttl.textContent='自動バックアップから戻す'; box.appendChild(ttl);
+  var note=document.createElement('div'); note.style.cssText='font-size:12px;color:#8fa8c8;line-height:1.5';
+  note.textContent='開いているタブのファイルについて、自動で残っているバックアップ(直近5世代・約60秒ごと)を日時順に表示します。戻す前の今の状態は別に残ります。'; box.appendChild(note);
+  var tg=document.createElement('button'); tg.style.cssText='align-self:flex-start;padding:5px 10px;border-radius:8px;border:1px solid #4a7a9a;background:transparent;color:#bfe6ff;cursor:pointer;font-size:12px'; box.appendChild(tg);
+  var list=document.createElement('div'); list.style.cssText='overflow-y:auto;display:flex;flex-direction:column;gap:6px;min-height:80px'; box.appendChild(list);
+  var close=document.createElement('button'); close.textContent='閉じる'; close.style.cssText='padding:9px;border-radius:10px;border:1px solid #3a4a68;background:transparent;color:#9fb4d4;cursor:pointer;font-size:14px';
+  close.onclick=function(){ if(dlg.parentNode) dlg.parentNode.removeChild(dlg); }; box.appendChild(close);
+  dlg.appendChild(box); dlg.addEventListener('click',function(e){ if(e.target===dlg) close.onclick(); }); document.body.appendChild(dlg);
+  function render(){
+    tg.textContent=allMode?'今のファイルだけを表示':'すべてのファイルを表示';
+    list.innerHTML=''; var m=document.createElement('div'); m.textContent='読み込み中…'; m.style.color='#8fa8c8'; list.appendChild(m);
+    _bkListMeta443(function(err,all){
+      list.innerHTML='';
+      var rows=all.filter(function(r){return allMode||r.fileKey===curFk;}).sort(function(a,b){return b.ts-a.ts;});
+      if(err&&!rows.length){ var e1=document.createElement('div'); e1.style.color='#e8a0a0'; e1.textContent='バックアップを読み込めませんでした'; list.appendChild(e1); return; }
+      if(!rows.length){ var e2=document.createElement('div'); e2.style.cssText='color:#8fa8c8;line-height:1.6'; e2.textContent=allMode?'自動バックアップはありません。':'このファイルの自動バックアップはありません。「すべてのファイルを表示」で他のファイルも探せます。'; list.appendChild(e2); return; }
+      rows.forEach(function(r){
+        var row=document.createElement('div'); row.style.cssText='display:flex;align-items:center;gap:8px;border:1px solid #2a3040;border-radius:10px;padding:8px 10px;background:#0f1722';
+        var tx=document.createElement('div'); tx.style.cssText='flex:1;min-width:0;line-height:1.5';
+        var l1=document.createElement('div'); l1.style.fontWeight='700'; l1.textContent=_bkFmtTs443(r.ts)+(r.label?'  〔'+r.label+'〕':'');
+        var l2=document.createElement('div'); l2.style.cssText='font-size:12px;color:#8fa8c8;word-break:break-all'; l2.textContent='書込み '+r.ns+'件 / 寸法 '+r.nd+'件'+(allMode?'  ・ '+r.fileKey:'');
+        tx.appendChild(l1); tx.appendChild(l2);
+        var b=document.createElement('button'); b.textContent='これに戻す'; b.style.cssText='padding:8px 12px;border-radius:9px;border:none;background:#00d4ff;color:#000;font-weight:700;cursor:pointer;font-size:13px;white-space:nowrap';
+        b.onclick=function(){ _bkRestore443(r,function(){ render(); }); };
+        row.appendChild(tx); row.appendChild(b); list.appendChild(row);
+      });
+    });
+  }
+  tg.onclick=function(){ allMode=!allMode; render(); };
+  render();
+}
+document.addEventListener('click',function(e){ var t=e.target&&e.target.closest?e.target.closest('#autoBkRestoreBtn443'):null; if(t){ try{ openAutoBkRestore443(); }catch(err){ alert('開けませんでした: '+(err&&err.message)); } } });
