@@ -161,12 +161,57 @@ function _wsIdbPut429(f,hash){
       if(err||!db){ f._wPending429=null; return; }
       try{
         var rec={fk:fk,format:'dxfview',version:1,fileName:f.currentFileName||f.name||'',fileSize:f.fileSize||0,savedAt:new Date().toISOString(),dims:dm,strokes:st,wHash429:hash};
-        var tx=db.transaction('dv','readwrite'); tx.objectStore('dv').put(rec);
+        _dvGuard445(db,rec); var tx=db.transaction('dv','readwrite'); tx.objectStore('dv').put(rec);
         tx.oncomplete=function(){ f._wIdbHash429=hash; if(f._wPending429===hash) f._wPending429=null; };
         tx.onerror=tx.onabort=function(){ if(f._wPending429===hash) f._wPending429=null; _dvResetConn440(); };
       }catch(e){ f._wPending429=null; }
     });
   }catch(e){ f._wPending429=null; }
+}
+
+// V4_45: 書込み履歴(dv)を、空または大幅に減った内容で上書きする直前に、いま入っている中身を保護付きバックアップへ退避する
+//   (読み込み失敗などで「空の状態」が保存されても、直前の中身が別枠に残る。同じファイルは10分に1回まで)
+var _dvGuardAt445={};
+function _dvGuard445(db,rec){
+  try{
+    var ns=(rec.strokes||[]).length, nd=(rec.dims||[]).length, fk=rec.fk;
+    var g=db.transaction('dv','readonly').objectStore('dv').get(fk);
+    g.onsuccess=function(){
+      var old=g.result; if(!old) return;
+      var os=(old.strokes||[]).length, od=(old.dims||[]).length, oldN=os+od, newN=ns+nd;
+      if(oldN===0) return;
+      if(!(newN===0||(oldN>=10&&newN<oldN*0.5))) return;
+      var now=Date.now(); if(now-(_dvGuardAt445[fk]||0)<600000) return; _dvGuardAt445[fk]=now;
+      try{ _bkPutPinned443({fileKey:old.fk||fk,ts:Date.parse(old.savedAt)||now,dims:old.dims||[],strokes:old.strokes||[],pinned:true,label:'上書き前のIndexedDB'},function(){}); }catch(e){}
+    };
+  }catch(e){}
+}
+// V4_45: 読み込みに失敗した時は、接続を作り直して最大4回まで再読込する(一時的な失敗で「空」と判断しない)
+function _wsIdbGetRetry445(fk){
+  return new Promise(function(resolve){
+    var n=0;
+    function go(){
+      _wsIdbGet429(fk).then(function(rec){
+        if(rec||n>=3){ resolve(rec||null); return; }
+        n++; _dvResetConn440(); setTimeout(go,200*n);
+      });
+    }
+    go();
+  });
+}
+var _lostTry445=0;
+function _tryRecoverLost445(f,fk){ // 空のままの「読めなかった」ファイルについて、書込みをもう一度読みに行く(5秒に1回まで)
+  var now=Date.now(); if(now-_lostTry445<5000) return; _lostTry445=now;
+  _wsIdbGetRetry445(fk).then(function(rec){
+    if(!rec||!((rec.strokes&&rec.strokes.length)||(rec.dims&&rec.dims.length))) return;
+    if(f.strokes&&f.strokes.length) return;
+    f._wLost445=null;
+    try{
+      _applyDxfviewJson176(JSON.stringify({format:'dxfview',strokes:rec.strokes||[],dims:rec.dims||[],
+        savedViews:(typeof savedViews!=='undefined'?savedViews:[]),hiddenLayers:(typeof hiddenLayers!=='undefined'?Array.from(hiddenLayers):[])}),{});
+      if(typeof showGuide==='function') showGuide('読めていなかった書込みを読み込みました(書込み'+(rec.strokes||[]).length+'件)',3500);
+    }catch(e){}
+  });
 }
 function _wsIdbGet429(fk){
   return new Promise(function(resolve){
@@ -180,6 +225,7 @@ function _wsIdbGet429(fk){
   });
 }
 function doSave(){
+  if(_restoring445) return; // V4_45: 起動時の復元中は保存しない
   // V2_17: 複数/単一ファイルオープン処理中(_isOpeningFileBusy)は、currentFileIdxと
   // currentFileNameが一時的に食い違う瞬間があるため、doSave()を実行するとタブへの
   // 誤書込みが起こりうる(V2_06で対策したscheduleSave()のno-op化はscheduleSave経由の
@@ -248,7 +294,7 @@ function doSave(){
         }
         return {
           name:f.name,currentFileName:f.currentFileName,fileKey:f.fileKey||null,
-          strokes:_omit429?[]:(f.strokes||[]),dims:_omit429?[]:(f.dims||[]),wIdb:_omit429?_h429:undefined,
+          strokes:_omit429?[]:(f.strokes||[]),dims:_omit429?[]:(f.dims||[]),wIdb:_omit429?_h429:((f._wLost445&&!((f.strokes&&f.strokes.length)||(f.dims&&f.dims.length)))?f._wLost445:undefined),
           savedViews:f.savedViews||[null,null,null,null,null],
           hiddenLayersArr:f.hiddenLayersArr||[],
           tx:f.tx||0,ty:f.ty||0,scale:f.scale||1,fitScale:f.fitScale||1,
@@ -333,7 +379,7 @@ function _emergencySaveAll417(){
               var st=(f.strokes||[]).map(function(x){return x.pts?Object.assign({},x,{pts:x.pts.slice()}):Object.assign({},x);});
               var dm=(f.dims||[]).slice();
               var rec={fk:fk,format:'dxfview',version:1,fileName:f.currentFileName||f.name||'',fileSize:f.fileSize||0,savedAt:new Date().toISOString(),dims:dm,strokes:st};
-              var tx=db.transaction('dv','readwrite'); tx.objectStore('dv').put(rec);
+              _dvGuard445(db,rec); var tx=db.transaction('dv','readwrite'); tx.objectStore('dv').put(rec);
               tx.oncomplete=function(){ try{ if(typeof _bkPut==='function') _bkPut(fk,dm.slice(),st.slice()); }catch(e){} res(true); };
               tx.onerror=tx.onabort=function(){ res(false); };
             }catch(e){ res(false); }
@@ -479,7 +525,15 @@ function _applySavedToolSettings66(){
   }
 }
 
+// V4_45: 起動時の復元中(書込みの再読込で時間がかかる間)は、自動保存を止める。
+//   復元が終わる前に保存が走ると、まだ空のタブ一覧(または空の書込み)が保存され、復元元の記録まで消えるため
+var _restoring445=false;
 async function tryRestore(){
+  _restoring445=true;
+  try{ return await _tryRestoreInner445(); }
+  finally{ _restoring445=false; } // 復元直後に自動で保存はしない(復元に失敗した時、空の状態で保存して復元元を消さないため)
+}
+async function _tryRestoreInner445(){
   try{ _applySavedToolSettings66(); }catch(e66){} // V3_66: 最初に設定を戻す(起動直後にファイルを開いて自動保存が走っても、初期値で上書きされないようにする)
   if(typeof verify==='function')verify('tryRestore:start');
 
@@ -495,10 +549,10 @@ async function tryRestore(){
         for(var _hi=0;_hi<_md.files.length;_hi++){
           var _hf=_md.files[_hi];
           if(!_hf||!_hf.wIdb) continue;
-          var _rec429=await _wsIdbGet429(_hf.fileKey||'');
+          var _rec429=await _wsIdbGetRetry445(_hf.fileKey||'');
           if(!_rec429&&typeof _fileKey==='function') _rec429=await _wsIdbGet429(_fileKey(_hf.currentFileName||_hf.name,_hf.fileSize||0));
           if(_rec429){ _hf.strokes=_rec429.strokes||[]; _hf.dims=_rec429.dims||[]; }
-          else { _lost429.push(_hf.currentFileName||_hf.name||''); }
+          else { _lost429.push(_hf.currentFileName||_hf.name||''); _hf._wLost445=_hf.wIdb; /* V4_45: 読めなかった印。空で上書き保存しない */ }
         }
         if(_lost429.length&&typeof showGuide==='function') setTimeout(function(){ showGuide('書込みを読み込めなかったファイルがあります: '+_lost429.join(' / ')+'(自動バックアップから復元してください)',8000); },1500);
         var _restored=[];
@@ -543,7 +597,8 @@ async function tryRestore(){
                 hiddenLayersArr:_mf.hiddenLayersArr||[],
                 tx:_mf.tx||0,ty:_mf.ty||0,scale:_mf.scale||1,fitScale:_mf.fitScale||1,
                 fileSize:_mf.fileSize||0,
-                insetState:_mf.insetState||null,locked:!!_mf.locked // V1_162: 図面番号欄インセット
+                insetState:_mf.insetState||null,locked:!!_mf.locked, // V1_162: 図面番号欄インセット
+                _wLost445:_mf._wLost445||null // V4_45
               };
               if(_i===_md.currentFileIdx) _activeLocal=_restored.length;
               _restored.push(_fstP);
@@ -576,7 +631,8 @@ async function tryRestore(){
                 hiddenLayersArr:_mf.hiddenLayersArr||[],
                 tx:_mf.tx||0,ty:_mf.ty||0,scale:_mf.scale||1,fitScale:_mf.fitScale||1,
                 fileSize:_mf.fileSize||0,
-                insetState:_mf.insetState||null,locked:!!_mf.locked // V1_162: 図面番号欄インセット
+                insetState:_mf.insetState||null,locked:!!_mf.locked, // V1_162: 図面番号欄インセット
+                _wLost445:_mf._wLost445||null // V4_45
               };
               if(_i===_md.currentFileIdx) _activeLocal=_restored.length;
               _restored.push(_fstX);
@@ -600,7 +656,8 @@ async function tryRestore(){
               hiddenLayersArr:_mf.hiddenLayersArr||[],
               tx:_mf.tx||0,ty:_mf.ty||0,scale:_mf.scale||1,fitScale:_mf.fitScale||1,
               fileSize:_mf.fileSize||0,
-              insetState:_mf.insetState||null,locked:!!_mf.locked // V1_162: 図面番号欄インセット
+              insetState:_mf.insetState||null,locked:!!_mf.locked, // V1_162: 図面番号欄インセット
+              _wLost445:_mf._wLost445||null // V4_45
             };
             if(_i===_md.currentFileIdx) _activeLocal=_restored.length;
             _restored.push(_fst);
@@ -945,6 +1002,7 @@ function _dvOpenIdb(cb){
   req.onerror=function(e){cb(e.target.error,null);};
 }
 function _dvAutoSave(){
+  if(_restoring445) return; // V4_45
   try{
     var fk=(typeof _fileKey==='function'?_fileKey(currentFileName,currentFileSize):null)||currentFileName||'';
     if(!fk) return; // V0_134: fileKeyなし（ファイル未読込）のみスキップ。空データも保存して削除操作を反映
@@ -952,6 +1010,7 @@ function _dvAutoSave(){
     var _dvCf=(typeof openFiles!=='undefined'&&currentFileIdx>=0)?openFiles[currentFileIdx]:null;
     var _dvStrokes=_dvCf&&_dvCf.strokes?_dvCf.strokes:strokes;
     var _dvDims=_dvCf&&_dvCf.dims?_dvCf.dims:dims;
+    if(_dvCf&&_dvCf._wLost445&&!(_dvStrokes.length||_dvDims.length)){ _tryRecoverLost445(_dvCf,fk); return; } // V4_45: 読めなかったまま空の状態では、IndexedDBを上書きしない
     var _dvFn=(_dvCf&&_dvCf.currentFileName)||currentFileName||'';
     var _dvFs=(_dvCf&&_dvCf.fileSize!=null)?_dvCf.fileSize:currentFileSize||0;
     if(typeof verify==='function')verify('IDB保存開始',{fk:fk});
@@ -968,6 +1027,7 @@ function _dvAutoSave(){
     // 囲み、失敗時はキャッシュを破棄して1回だけ再接続してから保存する
     function _dvPut(db,isRetry){
       try{
+        _dvGuard445(db,_rec);
         var tx=db.transaction('dv','readwrite');
         tx.objectStore('dv').put(_rec);
         tx.oncomplete=function(){if(typeof verify==='function')verify('IDB保存成功',{fk:fk});_idbOk440();};
@@ -996,7 +1056,7 @@ function _dvAutoSave(){
 //   安全策: ①戻す直前の「今の状態」を、5世代とは別枠(pinned)で必ず残す ②選んだ世代も消えないよう保護する
 //   ③戻す処理は既存の.dxfview復元(_applyDxfviewJson176)をそのまま使う(記憶ビュー/レイヤ設定は今のまま維持)
 // =========================================================
-var _BK_PIN_MAX443=20;
+var _BK_PIN_MAX443=40;
 function _bkCurFk443(){ return (typeof _fileKey==='function'?_fileKey(currentFileName,currentFileSize):null)||currentFileName||''; }
 function _bkListMeta443(cb){ // 全バックアップの一覧用情報(中身は読み捨て)。cb(err,[{id,fileKey,ts,ns,nd,pinned,label}])
   _bkIdbOpen(function(err,db){
@@ -1034,7 +1094,7 @@ function _bkPutPinned443(rec,cb){ // 保護付きで追加/更新。cb(ok)
 function _bkPrunePinned443(){
   _bkListMeta443(function(err,list){
     if(err) return;
-    var pins=list.filter(function(r){return r.pinned;}).sort(function(a,b){return a.ts-b.ts;});
+    var pins=list.filter(function(r){return r.pinned;}).sort(function(a,b){return a.id-b.id;}); // V4_45: 登録順(古い登録から)で整理
     if(pins.length<=_BK_PIN_MAX443) return;
     _bkIdbOpen(function(e2,db){ if(e2||!db) return;
       try{ var st=db.transaction(_BK_IDB_STORE,'readwrite').objectStore(_BK_IDB_STORE); pins.slice(0,pins.length-_BK_PIN_MAX443).forEach(function(r){ st.delete(r.id); }); }catch(e){}
@@ -1112,6 +1172,66 @@ function _dvRestore444(meta,onDone){
     _applyRecToCurrent444(rec,'IndexedDBの書込み履歴から戻しました',onDone);
   });
 }
+
+// V4_45: このアプリの保存領域(localStorage と、この端末にある全てのIndexedDB)を端から調べ、書込み(strokes/dims)が入っている記録を全て拾う。
+//   古い版のDB・別の保存場所に残っているものも対象。各行は getRec(cb) で中身を読み直して、今のタブへ戻せる
+function _scanAll445(onProgress,cb){
+  var rows=[]; 
+  function pushRow(r){ rows.push(r); }
+  function cnt(v){ return [((v&&v.strokes)||[]).length,((v&&v.dims)||[]).length]; }
+  // 1) localStorage
+  try{
+    var m=localStorage.getItem(MULTI_KEY);
+    if(m){ var md=JSON.parse(m); (md.files||[]).forEach(function(f,i){ var c=cnt(f); if(c[0]+c[1]>0) pushRow({src:'localStorage(複数タブ)',name:f.fileKey||f.currentFileName||f.name||('タブ'+(i+1)),ts:0,ns:c[0],nd:c[1],getRec:function(done){ try{ var o=JSON.parse(localStorage.getItem(MULTI_KEY)); done(o.files[i]); }catch(e){ done(null); } }}); }); }
+  }catch(e){}
+  try{
+    var sv=localStorage.getItem(SAVE_KEY);
+    if(sv){ var so=JSON.parse(sv); var c0=cnt(so); if(c0[0]+c0[1]>0) pushRow({src:'localStorage(単体)',name:so.fileKey||so.currentFileName||'(単体保存)',ts:0,ns:c0[0],nd:c0[1],getRec:function(done){ try{ done(JSON.parse(localStorage.getItem(SAVE_KEY))); }catch(e){ done(null); } }}); }
+  }catch(e){}
+  // 2) 全IndexedDB
+  function listDbs(next){
+    try{
+      if(indexedDB.databases){ indexedDB.databases().then(function(l){ next((l||[]).map(function(d){return d.name;}).filter(Boolean)); },function(){ next(['dxfViewerDxfviewDB','dxfViewerBackupDB','dxfViewerFilesDB','dxfViewerDB','dxfViewerSettingsDB']); }); return; }
+    }catch(e){}
+    next(['dxfViewerDxfviewDB','dxfViewerBackupDB','dxfViewerFilesDB','dxfViewerDB','dxfViewerSettingsDB']);
+  }
+  listDbs(function(names){
+    var di=0;
+    function nextDb(){
+      if(di>=names.length){ cb(rows,names); return; }
+      var name=names[di++]; if(onProgress) onProgress(name);
+      var req; try{ req=indexedDB.open(name); }catch(e){ nextDb(); return; }
+      req.onerror=function(){ nextDb(); }; req.onblocked=function(){ nextDb(); };
+      req.onsuccess=function(){
+        var db=req.result; var stores=[].slice.call(db.objectStoreNames||[]);
+        if(!stores.length){ try{db.close();}catch(e){} nextDb(); return; }
+        var left=stores.length;
+        stores.forEach(function(sn){
+          try{
+            var tx=db.transaction(sn,'readonly'); var cr=tx.objectStore(sn).openCursor();
+            cr.onsuccess=function(e){
+              var c=e.target.result; if(!c) return;
+              var v=c.value; var key=c.primaryKey;
+              if(v&&typeof v==='object'&&(Array.isArray(v.strokes)||Array.isArray(v.dims))){
+                var k=cnt(v);
+                if(k[0]+k[1]>0){
+                  (function(dbName,storeName,pk){
+                    pushRow({src:dbName+' / '+storeName,name:v.fileName||v.fk||v.fileKey||String(pk),ts:(Date.parse(v.savedAt)||v.ts||0),ns:k[0],nd:k[1],pinned:!!v.pinned,label:v.label||'',
+                      getRec:function(done){ var r2=indexedDB.open(dbName); r2.onerror=function(){ done(null); };
+                        r2.onsuccess=function(){ var d2=r2.result; try{ var g=d2.transaction(storeName,'readonly').objectStore(storeName).get(pk); g.onsuccess=function(){ try{d2.close();}catch(e){} done(g.result||null); }; g.onerror=function(){ try{d2.close();}catch(e){} done(null); }; }catch(e){ try{d2.close();}catch(e2){} done(null); } }; }});
+                  })(name,sn,key);
+                }
+              }
+              c.continue();
+            };
+            tx.oncomplete=tx.onerror=tx.onabort=function(){ if(--left===0){ try{db.close();}catch(e){} nextDb(); } };
+          }catch(e){ if(--left===0){ try{db.close();}catch(e2){} nextDb(); } }
+        });
+      };
+    }
+    nextDb();
+  });
+}
 function openAutoBkRestore443(){
   var old=document.getElementById('_autoBkDlg443'); if(old&&old.parentNode) old.parentNode.removeChild(old);
   var curFk=_bkCurFk443(), curName=(typeof currentFileName!=='undefined'?currentFileName:''), allMode=false, src='dv';
@@ -1122,7 +1242,7 @@ function openAutoBkRestore443(){
   var ttl=document.createElement('div'); ttl.style.cssText='font-weight:700;font-size:15px'; ttl.textContent='書込みを戻す'; box.appendChild(ttl);
   var tabs=document.createElement('div'); tabs.style.cssText='display:flex;gap:6px'; box.appendChild(tabs);
   function mkTab(k,label){ var b=document.createElement('button'); b.textContent=label; b.dataset.k=k; b.style.cssText='flex:1;padding:8px;border-radius:9px;border:1px solid #4a7a9a;cursor:pointer;font-size:13px;font-weight:700'; b.onclick=function(){ src=k; render(); }; tabs.appendChild(b); return b; }
-  var tDv=mkTab('dv','IndexedDBの書込み履歴'), tBk=mkTab('bk','自動バックアップ(直近5世代)');
+  var tDv=mkTab('dv','IndexedDBの書込み履歴'), tBk=mkTab('bk','自動バックアップ(直近5世代)'), tSc=mkTab('scan','保存領域を全て探す');
   var note=document.createElement('div'); note.style.cssText='font-size:12px;color:#8fa8c8;line-height:1.5'; box.appendChild(note);
   var tg=document.createElement('button'); tg.style.cssText='align-self:flex-start;padding:5px 10px;border-radius:8px;border:1px solid #4a7a9a;background:transparent;color:#bfe6ff;cursor:pointer;font-size:12px'; box.appendChild(tg);
   var list=document.createElement('div'); list.style.cssText='overflow-y:auto;display:flex;flex-direction:column;gap:6px;min-height:80px'; box.appendChild(list);
@@ -1142,12 +1262,28 @@ function openAutoBkRestore443(){
   function render(){
     tDv.style.background=src==='dv'?'#00d4ff':'transparent'; tDv.style.color=src==='dv'?'#000':'#bfe6ff';
     tBk.style.background=src==='bk'?'#00d4ff':'transparent'; tBk.style.color=src==='bk'?'#000':'#bfe6ff';
+    tSc.style.background=src==='scan'?'#00d4ff':'transparent'; tSc.style.color=src==='scan'?'#000':'#bfe6ff';
+    tg.style.display=(src==='scan')?'none':'';
     note.textContent=src==='dv'
       ?'この端末のIndexedDBに保存されている、ファイルごとの最新の書込み履歴です。「今のファイル」は、名前が同じものも含めて表示します。戻す前の今の状態は別に残ります。'
-      :'開いているタブのファイルについて、自動で残っているバックアップ(直近5世代・約60秒ごと)です。戻す前の今の状態は別に残ります。';
+      :(src==='scan'?'このアプリの保存領域(localStorageと、この端末にある全てのIndexedDB)を端から調べ、書込みが入っている記録を全て拾います。古い版のデータが見つかることがあります。戻す前の今の状態は別に残ります。':'開いているタブのファイルについて、自動で残っているバックアップ(直近5世代・約60秒ごと)です。戻す前の今の状態は別に残ります。');
     tg.textContent=allMode?'今のファイルだけを表示':'すべてのファイルを表示';
     list.innerHTML=''; msgRow('読み込み中…');
-    if(src==='dv'){
+    if(src==='scan'){
+      _scanAll445(function(n){ list.innerHTML=''; msgRow('調べています… '+n); },function(rows,names){
+        list.innerHTML='';
+        var sum=document.createElement('div'); sum.style.cssText='font-size:12px;color:#8fa8c8;line-height:1.5'; sum.textContent='調べたIndexedDB: '+(names.length?names.join(' / '):'(なし)')+'  ・  書込みを含む記録: '+rows.length+'件'; list.appendChild(sum);
+        if(!rows.length){ msgRow('書込みが入っている記録は、この保存領域では見つかりませんでした。','#e8a0a0'); return; }
+        rows.sort(function(a,b){ return (b.ns+b.nd)-(a.ns+a.nd); });
+        rows.forEach(function(r){
+          addRow(r.name+(r.label?'  〔'+r.label+'〕':''),(r.ts?_bkFmtTs443(r.ts)+' ・ ':'')+'書込み '+r.ns+'件 / 寸法 '+r.nd+'件  ・  '+r.src,function(){
+            if(!curFk||typeof openFiles==='undefined'||currentFileIdx<0){ alert('先に、書込みを戻したいファイルを開いてください'); return; }
+            if(!confirm((r.name)+' の記録(書込み'+r.ns+'件・寸法'+r.nd+'件、'+r.src+')を、今開いているタブへ戻しますか？\n\n今の状態は「復元前の状態」として別に残します。')) return;
+            r.getRec(function(rec){ if(!rec){ alert('記録を読み込めませんでした'); return; } _applyRecToCurrent444(rec,'保存領域の記録から戻しました',function(){ render(); }); });
+          });
+        });
+      });
+    }else if(src==='dv'){
       _dvListMeta444(function(err,all){
         list.innerHTML='';
         var rows=all.filter(function(r){return allMode||r.fk===curFk||(curName&&r.fileName===curName);}).sort(function(a,b){return b.ts-a.ts;});
