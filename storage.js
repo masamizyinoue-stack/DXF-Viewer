@@ -1072,40 +1072,102 @@ function _bkRestore443(meta,onDone){
     });
   });
 }
+// V4_44: IndexedDB本体(dxfViewerDxfviewDB/dv)の書込み履歴も、一覧して戻せるようにする
+function _dvListMeta444(cb){ // cb(err,[{fk,fileName,fileSize,ts,ns,nd}])
+  _dvOpenIdb(function(err,db){
+    if(err||!db){ cb(err||new Error('open'),[]); return; }
+    var out=[];
+    try{
+      var tx=db.transaction('dv','readonly'); var req=tx.objectStore('dv').openCursor();
+      req.onsuccess=function(e){ var c=e.target.result; if(c){ var v=c.value||{}; out.push({fk:v.fk||c.key||'',fileName:v.fileName||'',fileSize:v.fileSize||0,ts:Date.parse(v.savedAt)||0,ns:(v.strokes||[]).length,nd:(v.dims||[]).length}); c.continue(); } };
+      tx.oncomplete=function(){ cb(null,out); }; tx.onerror=tx.onabort=function(){ cb(tx.error||new Error('tx'),out); };
+    }catch(e){ cb(e,out); }
+  });
+}
+function _dvGetByFk444(fk,cb){ _wsIdbGet429(fk).then(cb); }
+function _applyRecToCurrent444(rec,doneMsg,onDone){ // 今の状態を保護して残し、既存の復元処理で適用
+  var cf=openFiles[currentFileIdx], curFk=_bkCurFk443();
+  var st=(cf&&cf.strokes)?cf.strokes:strokes, dm=(cf&&cf.dims)?cf.dims:dims;
+  var pre={fileKey:curFk,ts:Date.now(),dims:dm.slice(),strokes:st.map(function(x){return x.pts?Object.assign({},x,{pts:x.pts.slice()}):Object.assign({},x);}),pinned:true,label:'復元前の状態'};
+  _bkPutPinned443(pre,function(ok){
+    if(!ok&&!confirm('今の状態を別に残すことに失敗しました。それでも戻しますか？')) return;
+    try{
+      _applyDxfviewJson176(JSON.stringify({format:'dxfview',strokes:rec.strokes||[],dims:rec.dims||[],
+        savedViews:(typeof savedViews!=='undefined'?savedViews:[]),hiddenLayers:(typeof hiddenLayers!=='undefined'?Array.from(hiddenLayers):[])}),{});
+    }catch(e){ alert('戻す処理に失敗しました: '+(e&&e.message)); return; }
+    _bkPrunePinned443();
+    if(typeof showGuide==='function') showGuide(doneMsg+'(書込み'+(rec.strokes||[]).length+'件)',3500);
+    if(onDone) onDone();
+  });
+}
+function _dvRestore444(meta,onDone){
+  var curFk=_bkCurFk443();
+  if(!curFk||typeof openFiles==='undefined'||currentFileIdx<0){ alert('先に、書込みを戻したいファイルを開いてください'); return; }
+  var diff=(meta.fk!==curFk);
+  var msg=(diff?'【注意】これは別のファイル('+(meta.fileName||meta.fk)+')の書込み履歴です。\n\n':'')+
+    _bkFmtTs443(meta.ts)+' 保存の書込み履歴(書込み'+meta.ns+'件・寸法'+meta.nd+'件)を、今開いているタブへ戻しますか？\n\n今の状態は「復元前の状態」として別に残します(あとで戻せます)。';
+  if(!confirm(msg)) return;
+  _dvGetByFk444(meta.fk,function(rec){
+    if(!rec){ alert('IndexedDBの書込み履歴を読み込めませんでした'); return; }
+    _applyRecToCurrent444(rec,'IndexedDBの書込み履歴から戻しました',onDone);
+  });
+}
 function openAutoBkRestore443(){
   var old=document.getElementById('_autoBkDlg443'); if(old&&old.parentNode) old.parentNode.removeChild(old);
-  var curFk=_bkCurFk443(), allMode=false;
+  var curFk=_bkCurFk443(), curName=(typeof currentFileName!=='undefined'?currentFileName:''), allMode=false, src='dv';
   var dlg=document.createElement('div'); dlg.id='_autoBkDlg443';
   dlg.style.cssText='position:fixed;inset:0;z-index:9100;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.7)';
   var box=document.createElement('div');
-  box.style.cssText='background:#131921;border:1px solid #2a3040;border-radius:14px;padding:16px;width:560px;max-width:94vw;max-height:84vh;display:flex;flex-direction:column;gap:10px;color:#cfe0f5;font-size:13px';
-  var ttl=document.createElement('div'); ttl.style.cssText='font-weight:700;font-size:15px'; ttl.textContent='自動バックアップから戻す'; box.appendChild(ttl);
-  var note=document.createElement('div'); note.style.cssText='font-size:12px;color:#8fa8c8;line-height:1.5';
-  note.textContent='開いているタブのファイルについて、自動で残っているバックアップ(直近5世代・約60秒ごと)を日時順に表示します。戻す前の今の状態は別に残ります。'; box.appendChild(note);
+  box.style.cssText='background:#131921;border:1px solid #2a3040;border-radius:14px;padding:16px;width:600px;max-width:94vw;max-height:84vh;display:flex;flex-direction:column;gap:10px;color:#cfe0f5;font-size:13px';
+  var ttl=document.createElement('div'); ttl.style.cssText='font-weight:700;font-size:15px'; ttl.textContent='書込みを戻す'; box.appendChild(ttl);
+  var tabs=document.createElement('div'); tabs.style.cssText='display:flex;gap:6px'; box.appendChild(tabs);
+  function mkTab(k,label){ var b=document.createElement('button'); b.textContent=label; b.dataset.k=k; b.style.cssText='flex:1;padding:8px;border-radius:9px;border:1px solid #4a7a9a;cursor:pointer;font-size:13px;font-weight:700'; b.onclick=function(){ src=k; render(); }; tabs.appendChild(b); return b; }
+  var tDv=mkTab('dv','IndexedDBの書込み履歴'), tBk=mkTab('bk','自動バックアップ(直近5世代)');
+  var note=document.createElement('div'); note.style.cssText='font-size:12px;color:#8fa8c8;line-height:1.5'; box.appendChild(note);
   var tg=document.createElement('button'); tg.style.cssText='align-self:flex-start;padding:5px 10px;border-radius:8px;border:1px solid #4a7a9a;background:transparent;color:#bfe6ff;cursor:pointer;font-size:12px'; box.appendChild(tg);
   var list=document.createElement('div'); list.style.cssText='overflow-y:auto;display:flex;flex-direction:column;gap:6px;min-height:80px'; box.appendChild(list);
   var close=document.createElement('button'); close.textContent='閉じる'; close.style.cssText='padding:9px;border-radius:10px;border:1px solid #3a4a68;background:transparent;color:#9fb4d4;cursor:pointer;font-size:14px';
   close.onclick=function(){ if(dlg.parentNode) dlg.parentNode.removeChild(dlg); }; box.appendChild(close);
   dlg.appendChild(box); dlg.addEventListener('click',function(e){ if(e.target===dlg) close.onclick(); }); document.body.appendChild(dlg);
+  function msgRow(t,color){ var d=document.createElement('div'); d.style.cssText='color:'+(color||'#8fa8c8')+';line-height:1.6'; d.textContent=t; list.appendChild(d); }
+  function addRow(l1t,l2t,onGo){
+    var row=document.createElement('div'); row.style.cssText='display:flex;align-items:center;gap:8px;border:1px solid #2a3040;border-radius:10px;padding:8px 10px;background:#0f1722';
+    var tx=document.createElement('div'); tx.style.cssText='flex:1;min-width:0;line-height:1.5';
+    var l1=document.createElement('div'); l1.style.cssText='font-weight:700;word-break:break-all'; l1.textContent=l1t;
+    var l2=document.createElement('div'); l2.style.cssText='font-size:12px;color:#8fa8c8;word-break:break-all'; l2.textContent=l2t;
+    tx.appendChild(l1); tx.appendChild(l2);
+    var b=document.createElement('button'); b.textContent='これに戻す'; b.style.cssText='padding:8px 12px;border-radius:9px;border:none;background:#00d4ff;color:#000;font-weight:700;cursor:pointer;font-size:13px;white-space:nowrap'; b.onclick=onGo;
+    row.appendChild(tx); row.appendChild(b); list.appendChild(row);
+  }
   function render(){
+    tDv.style.background=src==='dv'?'#00d4ff':'transparent'; tDv.style.color=src==='dv'?'#000':'#bfe6ff';
+    tBk.style.background=src==='bk'?'#00d4ff':'transparent'; tBk.style.color=src==='bk'?'#000':'#bfe6ff';
+    note.textContent=src==='dv'
+      ?'この端末のIndexedDBに保存されている、ファイルごとの最新の書込み履歴です。「今のファイル」は、名前が同じものも含めて表示します。戻す前の今の状態は別に残ります。'
+      :'開いているタブのファイルについて、自動で残っているバックアップ(直近5世代・約60秒ごと)です。戻す前の今の状態は別に残ります。';
     tg.textContent=allMode?'今のファイルだけを表示':'すべてのファイルを表示';
-    list.innerHTML=''; var m=document.createElement('div'); m.textContent='読み込み中…'; m.style.color='#8fa8c8'; list.appendChild(m);
-    _bkListMeta443(function(err,all){
-      list.innerHTML='';
-      var rows=all.filter(function(r){return allMode||r.fileKey===curFk;}).sort(function(a,b){return b.ts-a.ts;});
-      if(err&&!rows.length){ var e1=document.createElement('div'); e1.style.color='#e8a0a0'; e1.textContent='バックアップを読み込めませんでした'; list.appendChild(e1); return; }
-      if(!rows.length){ var e2=document.createElement('div'); e2.style.cssText='color:#8fa8c8;line-height:1.6'; e2.textContent=allMode?'自動バックアップはありません。':'このファイルの自動バックアップはありません。「すべてのファイルを表示」で他のファイルも探せます。'; list.appendChild(e2); return; }
-      rows.forEach(function(r){
-        var row=document.createElement('div'); row.style.cssText='display:flex;align-items:center;gap:8px;border:1px solid #2a3040;border-radius:10px;padding:8px 10px;background:#0f1722';
-        var tx=document.createElement('div'); tx.style.cssText='flex:1;min-width:0;line-height:1.5';
-        var l1=document.createElement('div'); l1.style.fontWeight='700'; l1.textContent=_bkFmtTs443(r.ts)+(r.label?'  〔'+r.label+'〕':'');
-        var l2=document.createElement('div'); l2.style.cssText='font-size:12px;color:#8fa8c8;word-break:break-all'; l2.textContent='書込み '+r.ns+'件 / 寸法 '+r.nd+'件'+(allMode?'  ・ '+r.fileKey:'');
-        tx.appendChild(l1); tx.appendChild(l2);
-        var b=document.createElement('button'); b.textContent='これに戻す'; b.style.cssText='padding:8px 12px;border-radius:9px;border:none;background:#00d4ff;color:#000;font-weight:700;cursor:pointer;font-size:13px;white-space:nowrap';
-        b.onclick=function(){ _bkRestore443(r,function(){ render(); }); };
-        row.appendChild(tx); row.appendChild(b); list.appendChild(row);
+    list.innerHTML=''; msgRow('読み込み中…');
+    if(src==='dv'){
+      _dvListMeta444(function(err,all){
+        list.innerHTML='';
+        var rows=all.filter(function(r){return allMode||r.fk===curFk||(curName&&r.fileName===curName);}).sort(function(a,b){return b.ts-a.ts;});
+        if(err&&!rows.length){ msgRow('IndexedDBを読み込めませんでした','#e8a0a0'); return; }
+        if(!rows.length){ msgRow(allMode?'書込み履歴はありません。':'このファイルの書込み履歴はありません。「すべてのファイルを表示」で他のファイルも探せます。'); return; }
+        rows.forEach(function(r){
+          addRow((r.fileName||r.fk)+(r.fk===curFk?'':'  〔別サイズ/別ファイル〕'),_bkFmtTs443(r.ts)+' 保存 ・ 書込み '+r.ns+'件 / 寸法 '+r.nd+'件'+(allMode?'  ・ '+r.fk:''),function(){ _dvRestore444(r,function(){ render(); }); });
+        });
       });
-    });
+    }else{
+      _bkListMeta443(function(err,all){
+        list.innerHTML='';
+        var rows=all.filter(function(r){return allMode||r.fileKey===curFk;}).sort(function(a,b){return b.ts-a.ts;});
+        if(err&&!rows.length){ msgRow('バックアップを読み込めませんでした','#e8a0a0'); return; }
+        if(!rows.length){ msgRow(allMode?'自動バックアップはありません。':'このファイルの自動バックアップはありません。「すべてのファイルを表示」で他のファイルも探せます。'); return; }
+        rows.forEach(function(r){
+          addRow(_bkFmtTs443(r.ts)+(r.label?'  〔'+r.label+'〕':''),'書込み '+r.ns+'件 / 寸法 '+r.nd+'件'+(allMode?'  ・ '+r.fileKey:''),function(){ _bkRestore443(r,function(){ render(); }); });
+        });
+      });
+    }
   }
   tg.onclick=function(){ allMode=!allMode; render(); };
   render();

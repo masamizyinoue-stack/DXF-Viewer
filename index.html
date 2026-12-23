@@ -1495,7 +1495,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
        非表示に戻る)、既存のボタン・入力欄自体・そのイベントリスナーは一切変更しない
        (単に親要素の表示/非表示を切り替えるだけ) -->
   <div class="sp-section"> <!-- V4_43: 自動バックアップから戻す(開発者用ボタンを押さなくても使える) -->
-    <button id="autoBkRestoreBtn443" class="sp-action-btn" title="開いているファイルの自動バックアップ(直近5世代)を一覧し、選んだ時点の書込みへ戻します。戻す前の今の状態も別に残ります">自動バックアップから戻す</button>
+    <button id="autoBkRestoreBtn443" class="sp-action-btn" title="開いているファイルの自動バックアップ(直近5世代)を一覧し、選んだ時点の書込みへ戻します。戻す前の今の状態も別に残ります">書込みを戻す(IndexedDB・自動バックアップ)</button>
   </div>
   <div class="sp-section">
     <button id="devToolsToggleBtn" class="sp-action-btn" style="background:#5a1f1f;color:#ff9d9d;border:1px solid #8a2f2f">開発者用ボタン</button>
@@ -1957,7 +1957,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="utils.js?v=257"></script>
 <script src="ui.js?v=258"></script>
 <script src="dialog.js?v=261"></script>
-<script src="storage.js?v=266"></script>
+<script src="storage.js?v=267"></script>
 <!-- V2_57: 「ページを開いてすぐファイルを開くと遅い(特にネットワークが遅いホスティング先で顕著)」
      の対応。このNotoSansJP.js(約3MB、HD-PDF書出でのみ使用するフォントデータ)を他の全スクリプトより
      前で同期読み込みしていたため、ダウンロードが遅い環境ではこのファイル1つのせいで、後続の
@@ -1982,7 +1982,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_43';
+const APP_VERSION = 'V4_44';
 
 // =========================================================
 // グローバル状態
