@@ -1979,7 +1979,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_41';
+const APP_VERSION = 'V4_42';
 
 // =========================================================
 // グローバル状態
@@ -8631,8 +8631,15 @@ function _swAttachInput(sw){
 }
 
 // キャンバスの物理ピクセルサイズをdprに合わせて設定し、tx/ty/scaleを再計算
+// V4_42: 別窓(Document Picture-in-Picture)の中は、メイン画面と別の画面(2枚目のモニター等)にあり、
+//        画面の拡大率(devicePixelRatio)がメイン画面と違うことがある。従来はメイン画面の値でキャンバスを作っていたため、
+//        別窓の方が粗く(低解像度に)見えていた。別窓にいる間は、別窓自身の値で作る
+function _swDpr(sw){
+  try{ if(sw&&sw.inPip78&&window.__swPip78&&window.__swPip78.devicePixelRatio) return window.__swPip78.devicePixelRatio; }catch(e){}
+  return window.devicePixelRatio||1;
+}
 function _swResizeCanvases(sw,keepView){
-  var dpr=window.devicePixelRatio||1;
+  var dpr=_swDpr(sw);
   var W=sw.W,H=sw.H;
   [sw.cvEl,sw.acEl,sw.ovEl].forEach(function(c){
     c.width=Math.round(W*dpr); c.height=Math.round(H*dpr);
@@ -8649,6 +8656,16 @@ function _swRenderOne(sw){
   var _svCv=window.cv,_svCtx=window.ctx,_svOv=window.ov,_svOctx=window.octx;
   var _svTx=tx,_svTy=ty,_svScale=scale;
   var _svDpr=Object.getOwnPropertyDescriptor(window,'devicePixelRatio');
+  var _dprOv=false;
+  try{
+    if(sw.inPip78){ // V4_42: 別窓の画面の拡大率に合わせる(別窓を別モニターへ動かした時も追従)
+      var _pd=_swDpr(sw);
+      if(sw.cvEl.width!==Math.round(sw.W*_pd)) _swResizeCanvases(sw,true);
+      if(_pd!==(window.devicePixelRatio||1)&&_svDpr&&_svDpr.configurable){
+        Object.defineProperty(window,'devicePixelRatio',{configurable:true,get:function(){return _pd;}}); _dprOv=true;
+      }
+    }
+  }catch(_e){}
   _swInnerRender=true; // V0_153.1: この間のdrawOverlay()呼び出しではSWのドラッグプレビューを描かない
   try{
     window.cv=sw.cvEl; window.ctx=sw.ctxEl;
@@ -8663,6 +8680,7 @@ function _swRenderOne(sw){
     window.cv=_svCv; window.ctx=_svCtx; window.ov=_svOv; window.octx=_svOctx;
     tx=_svTx; ty=_svTy; scale=_svScale;
     _swInnerRender=false;
+    if(_dprOv){ try{ Object.defineProperty(window,'devicePixelRatio',_svDpr); }catch(_e){} }
   }
 }
 
