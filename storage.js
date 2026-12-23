@@ -48,11 +48,14 @@ function _lsIdbOpen(cb){
 }
 
 // ArrayBufferをname(ファイル名)をキーとして保存
+var _lsPutDone448={}; // V4_48: 書込み済みの図面本体は書き直さない(従来は保存のたびに開いている全図面の本体を書き直しており、iPadの負荷と保存失敗の一因だった)
 function _lsIdbPut(name,buf){
+  if(_lsPutDone448[name]===buf) return;
   _lsIdbOpen(function(err,db){
     if(err)return;
     var tx=db.transaction(_LS_IDB_STORE,'readwrite');
     tx.objectStore(_LS_IDB_STORE).put({name:name,buf:buf,ts:Date.now()});
+    tx.oncomplete=function(){ _lsPutDone448[name]=buf; };
   });
 }
 
@@ -60,6 +63,7 @@ function _lsIdbPut(name,buf){
 // (index.htmlのdoCloseTab)、設定パネルの一括削除機能から使う独立した追加関数。
 // 既存のput/get処理(自動保存・復元)には一切影響しない
 function _lsIdbDelete(name,cb){
+  delete _lsPutDone448[name];
   _lsIdbOpen(function(err,db){
     if(err){ if(cb)cb(err); return; }
     try{
@@ -108,7 +112,7 @@ function _lsIdbGetP(name,lsKey){
 // =========================================================
 // 自動保存スケジュール
 // =========================================================
-function scheduleSave(){clearTimeout(saveTimer);saveTimer=setTimeout(doSave,800);if(typeof verify==='function')verify('scheduleSave');}
+function scheduleSave(){_ssDirty448();clearTimeout(saveTimer);saveTimer=setTimeout(doSave,800);if(typeof verify==='function')verify('scheduleSave');}
 
 // =========================================================
 // localStorage へ保存（DXFバイナリはIndexedDBへ）
@@ -151,22 +155,11 @@ function _wsFk429(f){
   return f.fileKey||(typeof _fileKey==='function'?_fileKey(f.currentFileName||f.name,f.fileSize||0):null)||f.currentFileName||f.name||'';
 }
 function _wsIdbPut429(f,hash){
-  if(f._wPending429===hash) return;
-  f._wPending429=hash;
-  try{
-    var fk=_wsFk429(f); if(!fk){ f._wPending429=null; return; }
-    var st=(f.strokes||[]).map(function(x){return x.pts?Object.assign({},x,{pts:x.pts.slice()}):Object.assign({},x);});
-    var dm=(f.dims||[]).slice();
-    _dvOpenIdb(function(err,db){
-      if(err||!db){ f._wPending429=null; return; }
-      try{
-        var rec={fk:fk,format:'dxfview',version:1,fileName:f.currentFileName||f.name||'',fileSize:f.fileSize||0,savedAt:new Date().toISOString(),dims:dm,strokes:st,wHash429:hash};
-        _dvGuard445(db,rec); var tx=db.transaction('dv','readwrite'); tx.objectStore('dv').put(rec);
-        tx.oncomplete=function(){ f._wIdbHash429=hash; if(f._wPending429===hash) f._wPending429=null; };
-        tx.onerror=tx.onabort=function(){ if(f._wPending429===hash) f._wPending429=null; _dvResetConn440(); };
-      }catch(e){ f._wPending429=null; }
-    });
-  }catch(e){ f._wPending429=null; }
+  var fk=_wsFk429(f); if(!fk) return;
+  if(_unread448[fk]){ _unreadResolve448(fk); return; } // V4_48: 前の書込みを読めるまで上書きしない
+  var j=_wsJson448(f.strokes,f.dims); hash=_hashStr448(j);
+  _histNote448(fk,f.currentFileName||f.name||'',j,hash);
+  _dvWrite448(f,fk,j,hash,function(err,stale){ if(!err&&!stale) f._wIdbHash429=hash; });
 }
 
 // V4_45: 書込み履歴(dv)を、空または大幅に減った内容で上書きする直前に、いま入っている中身を保護付きバックアップへ退避する
@@ -224,8 +217,19 @@ function _wsIdbGet429(fk){
     }catch(e){ resolve(null); }
   });
 }
+// V4_48: localStorageが満杯の時: まずIndexedDBへ保存・確認し、確認できた書込みをlocalStorageから省いて書き直す。
+//   それでも書けない時だけ警告を出す。戻り値true=書き直しを予約した
+var _lsFull448=false, _lsFullT448=null, _lsFullN448=0;
+function _lsFullRetry448(){
+  _lsFull448=true; _dvAutoSave(); try{ scheduleBkSave(); }catch(e){}
+  if(_lsFullT448) return true;
+  if(_lsFullN448>=3){ _lsFullN448=0; return false; } // 3回続けて書けない → 警告
+  _lsFullN448++;
+  _lsFullT448=setTimeout(function(){ _lsFullT448=null; doSave(); },2500);
+  return true;
+}
 function doSave(){
-  if(_restoring445) return; // V4_45: 起動時の復元中は保存しない
+  if(_restoring445){ if(openFiles.length) _dvAutoSave(); return; } // V4_45: 起動時の復元中は保存しない / V4_48: その間に開いたファイルの書込みだけはIndexedDBへ保存する
   // V2_17: 複数/単一ファイルオープン処理中(_isOpeningFileBusy)は、currentFileIdxと
   // currentFileNameが一時的に食い違う瞬間があるため、doSave()を実行するとタブへの
   // 誤書込みが起こりうる(V2_06で対策したscheduleSave()のno-op化はscheduleSave経由の
@@ -255,6 +259,7 @@ function doSave(){
     const _insetSv162=(typeof currentFileIdx!=='undefined'&&currentFileIdx>=0&&openFiles[currentFileIdx])?(openFiles[currentFileIdx].insetState||null):null;
     // V4_19: 保存データ(SAVE_KEY)は、複数タブ用(MULTI_KEY)にも同じ書込みが入るため、MULTI_KEYを使える時は書込み(strokes/dims)を省いて保存し、保存領域の使用量を減らす
     var _saveObj419={
+      wTs:(openFiles[currentFileIdx]||{})._wTs448||0, // V4_48
       strokes,dims,savedViews,tx,ty,scale,fitScale,
       bwMode,colorLightBg:(typeof colorLightBg!=='undefined'?colorLightBg:false),scaleDenom:sd,hiddenLayers:[...hiddenLayers], // V2_48: カラー(背景白)状態も保存
       currentTool,currentColor,currentLW,currentFileName,fileSize:currentFileSize,
@@ -280,7 +285,7 @@ function doSave(){
     if(_multiExpected419){
       // 先に省略版を書く(古い大きなデータを置き換えて空きを作ってから、複数タブ用を書くため)
       var _slim419=Object.assign({},_saveObj419); delete _slim419.strokes; delete _slim419.dims; _slim419.slim=true;
-      localStorage.setItem(SAVE_KEY,JSON.stringify(_slim419));
+      try{ localStorage.setItem(SAVE_KEY,JSON.stringify(_slim419)); }catch(_eS){ if(!_lsFull448) throw _eS; } // V4_48: 満杯の時は、下のMULTI_KEYを小さくしてから書き直す
     }else{
       localStorage.setItem(SAVE_KEY,JSON.stringify(_saveObj419));
     }
@@ -288,13 +293,15 @@ function doSave(){
     if(typeof openFiles!=='undefined'&&openFiles.length>=1&&typeof openFilesBufs!=='undefined'){ // V3_61: 1件のみでも保存する(従来は2件以上のみ。1件だけ開いた状態で別PDFを開くと、前のファイルがタブから消えていた)
       var _mStates=openFiles.map(function(f,_fi429){
         // V4_29: 表示中ではないファイルは、IndexedDBへの保存を確認できた内容だけ書込みを省略する(確認前は従来通り入れる)
-        var _h429=_wsHash429(f), _omit429=false;
+        var _h429=_wsHash429(f), _omit429=false, _fk448=_wsFk429(f), _has448=!!((f.strokes&&f.strokes.length)||(f.dims&&f.dims.length));
+        _wsStamp448(f,_fk448,_h429,!_has448);
+        if(_fi429===currentFileIdx&&_has448&&_lsFull448&&_dvOk448[_fk448]===_h429&&!_unread448[_fk448]) _omit429=true; // V4_48: 満杯の時は、確認済みなら表示中の分も省く
         if(_fi429!==currentFileIdx&&((f.strokes&&f.strokes.length)||(f.dims&&f.dims.length))){
           if(f._wIdbHash429===_h429) _omit429=true; else _wsIdbPut429(f,_h429);
         }
         return {
           name:f.name,currentFileName:f.currentFileName,fileKey:f.fileKey||null,
-          strokes:_omit429?[]:(f.strokes||[]),dims:_omit429?[]:(f.dims||[]),wIdb:_omit429?_h429:((f._wLost445&&!((f.strokes&&f.strokes.length)||(f.dims&&f.dims.length)))?f._wLost445:undefined),
+          strokes:_omit429?[]:(f.strokes||[]),dims:_omit429?[]:(f.dims||[]),wIdb:_omit429?_h429:undefined,wTs:f._wTs448||0,unread448:_unread448[_fk448]?1:undefined,
           savedViews:f.savedViews||[null,null,null,null,null],
           hiddenLayersArr:f.hiddenLayersArr||[],
           tx:f.tx||0,ty:f.ty||0,scale:f.scale||1,fitScale:f.fitScale||1,
@@ -318,7 +325,9 @@ function doSave(){
           currentFileIdx:currentFileIdx,
           files:_mStates
         }));
-      }catch(e2){ /* V3_16: 保存失敗時に前回の正常な複数タブ復元データを消さない(従来はremoveItemで全タブ復元不可になっていた) */
+        _lsFullN448=0;
+        if(_lsFull448) try{ localStorage.setItem(SAVE_KEY,JSON.stringify(_slim419)); }catch(_eS2){}
+      }catch(e2){ if(_lsFullRetry448()) return; /* V3_16: 保存失敗時に前回の正常な複数タブ復元データを消さない(従来はremoveItemで全タブ復元不可になっていた) */
         // V4_19: 複数タブ用が書けなかった時は、書込み入りのSAVE_KEYに戻して、少なくとも現在のファイルは復元できるようにする(書けなければ下の通知と退避に任せる)
         try{ localStorage.setItem(SAVE_KEY,JSON.stringify(_saveObj419)); }catch(_e419){}
         try{ _dvAutoSave(); }catch(_e3){}
@@ -332,6 +341,7 @@ function doSave(){
     // V1_01: Supabaseへも現在ファイルの注記(strokes/dims)を自動保存（非同期・失敗しても無視）
     if(typeof _sbPushCurrentAnnotations==='function'){try{_sbPushCurrentAnnotations();}catch(e){}}
   }catch(e){if(typeof verifyWarn==='function')verifyWarn('localStorage保存失敗');
+    if(_lsFullRetry448()) return;
     // V4_18: localStorageが失敗しても、書込み(IndexedDB)と自動バックアップの保存は必ず行う(従来はここを通らず、満杯の間は何も保存されなかった)
     try{ _dvAutoSave(); }catch(_e1){} try{ scheduleBkSave(); }catch(_e2){}
     _lsFailNotice(e);}
@@ -375,7 +385,7 @@ function _emergencySaveAll417(){
           return new Promise(function(res){
             try{
               var fk=f.fileKey||(typeof _fileKey==='function'?_fileKey(f.currentFileName,f.fileSize):null)||f.currentFileName||f.name;
-              if(!fk){ res(null); return; }
+              if(!fk||_unread448[fk]){ res(null); return; }
               var st=(f.strokes||[]).map(function(x){return x.pts?Object.assign({},x,{pts:x.pts.slice()}):Object.assign({},x);});
               var dm=(f.dims||[]).slice();
               var rec={fk:fk,format:'dxfview',version:1,fileName:f.currentFileName||f.name||'',fileSize:f.fileSize||0,savedAt:new Date().toISOString(),dims:dm,strokes:st};
@@ -545,16 +555,15 @@ async function _tryRestoreInner445(){
       const _md=JSON.parse(_mr);
       if(_md.files&&_md.files.length>=1){ // V3_61
         // V4_29: 書込みを省略して保存したファイル(wIdb)は、IndexedDB(dv)から書込みを戻す
-        var _lost429=[];
-        for(var _hi=0;_hi<_md.files.length;_hi++){
-          var _hf=_md.files[_hi];
-          if(!_hf||!_hf.wIdb) continue;
-          var _rec429=await _wsIdbGetRetry445(_hf.fileKey||'');
-          if(!_rec429&&typeof _fileKey==='function') _rec429=await _wsIdbGet429(_fileKey(_hf.currentFileName||_hf.name,_hf.fileSize||0));
-          if(_rec429){ _hf.strokes=_rec429.strokes||[]; _hf.dims=_rec429.dims||[]; }
-          else { _lost429.push(_hf.currentFileName||_hf.name||''); _hf._wLost445=_hf.wIdb; /* V4_45: 読めなかった印。空で上書き保存しない */ }
-        }
-        if(_lost429.length&&typeof showGuide==='function') setTimeout(function(){ showGuide('書込みを読み込めなかったファイルがあります: '+_lost429.join(' / ')+'(自動バックアップから復元してください)',8000); },1500);
+        // V4_48: 全ファイルについてIndexedDBと比べ、新しい方を使う(容量不足で古いまま止まったlocalStorageの内容で上書きしない)
+        var _lost429=[], _unr448=[];
+        await Promise.all(_md.files.map(async function(_hf){
+          if(!_hf||_hf.isExcel) return;
+          var _pk=await _pickNewest448(_hf,_wsFk429(_hf)), _nm=_hf.currentFileName||_hf.name||'';
+          if(_pk==='lost') _lost429.push(_nm); if(_pk==='unread') _unr448.push(_wsFk429(_hf));
+        }));
+        if(_unr448.length) setTimeout(function(){ _unr448.forEach(_unreadResolve448); },3000);
+        if(_lost429.length&&typeof showGuide==='function') setTimeout(function(){ showGuide('書込みを読み込めなかったファイルがあります: '+_lost429.join(' / ')+'(設定の「書込みを戻す」から戻せます)',8000); },1500);
         var _restored=[];
         var _rbufs=[];
         var _activeLocal=-1;
@@ -598,7 +607,7 @@ async function _tryRestoreInner445(){
                 tx:_mf.tx||0,ty:_mf.ty||0,scale:_mf.scale||1,fitScale:_mf.fitScale||1,
                 fileSize:_mf.fileSize||0,
                 insetState:_mf.insetState||null,locked:!!_mf.locked, // V1_162: 図面番号欄インセット
-                _wLost445:_mf._wLost445||null // V4_45
+                _wTs448:_mf.wTs||0 // V4_45
               };
               if(_i===_md.currentFileIdx) _activeLocal=_restored.length;
               _restored.push(_fstP);
@@ -632,7 +641,7 @@ async function _tryRestoreInner445(){
                 tx:_mf.tx||0,ty:_mf.ty||0,scale:_mf.scale||1,fitScale:_mf.fitScale||1,
                 fileSize:_mf.fileSize||0,
                 insetState:_mf.insetState||null,locked:!!_mf.locked, // V1_162: 図面番号欄インセット
-                _wLost445:_mf._wLost445||null // V4_45
+                _wTs448:_mf.wTs||0 // V4_45
               };
               if(_i===_md.currentFileIdx) _activeLocal=_restored.length;
               _restored.push(_fstX);
@@ -657,7 +666,7 @@ async function _tryRestoreInner445(){
               tx:_mf.tx||0,ty:_mf.ty||0,scale:_mf.scale||1,fitScale:_mf.fitScale||1,
               fileSize:_mf.fileSize||0,
               insetState:_mf.insetState||null,locked:!!_mf.locked, // V1_162: 図面番号欄インセット
-              _wLost445:_mf._wLost445||null // V4_45
+              _wTs448:_mf.wTs||0 // V4_45
             };
             if(_i===_md.currentFileIdx) _activeLocal=_restored.length;
             _restored.push(_fst);
@@ -773,6 +782,11 @@ async function _tryRestoreInner445(){
     strokes=d.strokes||[];dims=d.dims||[];
     // V4_19: 省略版(slim)の保存データは書込みを持たないため、複数タブ用(MULTI_KEY)から同じファイルの書込みを補う
     if(d.slim){ try{ var _mrS=localStorage.getItem(MULTI_KEY); if(_mrS){ var _mfs=(JSON.parse(_mrS).files)||[]; for(var _qi=0;_qi<_mfs.length;_qi++){ var _qf=_mfs[_qi]; if((d.fileKey&&_qf.fileKey===d.fileKey)||(!d.fileKey&&_qf.currentFileName===d.currentFileName)){ strokes=_qf.strokes||[]; dims=_qf.dims||[]; break; } } } }catch(_eS){} }
+    if(d.fileKey){ // V4_48: 単一ファイル復元でも、IndexedDBと比べて新しい方を使う
+      var _e448={strokes:strokes,dims:dims,wTs:d.wTs||0,currentFileName:d.currentFileName};
+      if(await _pickNewest448(_e448,d.fileKey)==='unread') setTimeout(function(){ _unreadResolve448(d.fileKey); },3000);
+      strokes=_e448.strokes||[]; dims=_e448.dims||[];
+    }
     {const sv=d.savedViews||[];savedViews=[sv[0]||null,sv[1]||null,sv[2]||null,sv[3]||null,sv[4]||null];}
     tx=d.tx||0;ty=d.ty||0;scale=d.scale||1;
     if(d.fitScale) fitScale=d.fitScale;
@@ -1002,48 +1016,25 @@ function _dvOpenIdb(cb){
   req.onerror=function(e){cb(e.target.error,null);};
 }
 function _dvAutoSave(){
-  if(_restoring445) return; // V4_45
+  if(_restoring445&&!openFiles.length) return; // V4_45
   try{
     var fk=(typeof _fileKey==='function'?_fileKey(currentFileName,currentFileSize):null)||currentFileName||'';
     if(!fk) return; // V0_134: fileKeyなし（ファイル未読込）のみスキップ。空データも保存して削除操作を反映
     // V0_140: openFiles[currentFileIdx]を直接参照（グローバル変数ではなく）
     var _dvCf=(typeof openFiles!=='undefined'&&currentFileIdx>=0)?openFiles[currentFileIdx]:null;
-    var _dvStrokes=_dvCf&&_dvCf.strokes?_dvCf.strokes:strokes;
-    var _dvDims=_dvCf&&_dvCf.dims?_dvCf.dims:dims;
-    if(_dvCf&&_dvCf._wLost445&&!(_dvStrokes.length||_dvDims.length)){ _tryRecoverLost445(_dvCf,fk); return; } // V4_45: 読めなかったまま空の状態では、IndexedDBを上書きしない
-    var _dvFn=(_dvCf&&_dvCf.currentFileName)||currentFileName||'';
-    var _dvFs=(_dvCf&&_dvCf.fileSize!=null)?_dvCf.fileSize:currentFileSize||0;
-    if(typeof verify==='function')verify('IDB保存開始',{fk:fk});
-    var _rec={
-      fk:fk,
-      format:'dxfview',          version:1,
-      fileName:_dvFn,fileSize:_dvFs,
-      savedAt:new Date().toISOString(),
-      dims:_dvDims.slice(),
-      // V2_80: 文字入力ツールの文字(isText)はptsを持たないため分岐（上のバックアップ保存と同じ理由）
-      strokes:_dvStrokes.map(function(s){return s.pts?Object.assign({},s,{pts:s.pts.slice()}):Object.assign({},s);})
-    };
-    // V1_40: 接続が無効化されていた場合に備え、transaction()呼び出しをtry/catchで
-    // 囲み、失敗時はキャッシュを破棄して1回だけ再接続してから保存する
-    function _dvPut(db,isRetry){
-      try{
-        _dvGuard445(db,_rec);
-        var tx=db.transaction('dv','readwrite');
-        tx.objectStore('dv').put(_rec);
-        tx.oncomplete=function(){if(typeof verify==='function')verify('IDB保存成功',{fk:fk});_idbOk440();};
-        tx.onerror=tx.onabort=function(ev){var _er=(ev&&ev.target&&ev.target.error)||tx.error;if(typeof verifyWarn==='function')verifyWarn('IDB保存失敗',{fk:fk,err:String(_er)});console.warn('[dxfview auto-save] tx error',_er);_dvResetConn440();_idbFailNotice418(_er);};
-      }catch(er){
-        if(isRetry){console.warn('[dxfview auto-save] put error(retry)',er);_idbFailNotice418(er);return;}
-        _dvIdbConn=null;
-        _dvOpenIdb(function(err2,db2){
-          if(err2){console.warn('[dxfview auto-save] reopen error',err2);_idbFailNotice418(err2);return;}
-          _dvPut(db2,true);
-        });
-      }
-    }
-    _dvOpenIdb(function(err,db){
-      if(err){if(typeof verifyWarn==='function')verifyWarn('IDB保存失敗(open)',{fk:fk});console.warn('[dxfview auto-save] open error',err);_idbFailNotice418(err);return;}
-      _dvPut(db,false);
+    if(_unread448[fk]){ _unreadResolve448(fk); return; } // V4_48: 前の書込みを読めるまで上書きしない
+    if(!_dvCf&&(!currentFileName||!(strokes.length||dims.length))) return; // V4_48: 開いているファイルが無い時に、空で書かない
+    var _dvF=_dvCf||{strokes:strokes,dims:dims,currentFileName:currentFileName,fileSize:currentFileSize};
+    var _j=_wsJson448(_dvF.strokes||strokes,_dvF.dims||dims), _h=_hashStr448(_j);
+    if(!_dvF.currentFileName) _dvF.currentFileName=currentFileName;
+    if(_dvF.fileSize==null) _dvF.fileSize=currentFileSize||0;
+    // V4_48: 履歴へ追記 → dvへ書込み、読み直して一致を確認できたら「保存済」
+    _histNote448(fk,_dvF.currentFileName||'',_j,_h);
+    _dvWrite448(_dvF,fk,_j,_h,function(err,stale){
+      if(stale) return;
+      if(err){ if(typeof verifyWarn==='function')verifyWarn('IDB保存失敗',{fk:fk,err:String(err)}); console.warn('[dxfview auto-save]',err); _ssFail448(err); _idbFailNotice418(err); return; }
+      if(typeof verify==='function')verify('IDB保存成功',{fk:fk});
+      _dvF._wIdbHash429=_h; _idbOk440(); _ssSaved448();
     });
   }catch(e){console.warn('[dxfview auto-save]',e);}
 }
@@ -1234,7 +1225,7 @@ function _scanAll445(onProgress,cb){
 }
 function openAutoBkRestore443(){
   var old=document.getElementById('_autoBkDlg443'); if(old&&old.parentNode) old.parentNode.removeChild(old);
-  var curFk=_bkCurFk443(), curName=(typeof currentFileName!=='undefined'?currentFileName:''), allMode=false, src='dv';
+  var curFk=_bkCurFk443(), curName=(typeof currentFileName!=='undefined'?currentFileName:''), allMode=false, src='hist';
   var dlg=document.createElement('div'); dlg.id='_autoBkDlg443';
   dlg.style.cssText='position:fixed;inset:0;z-index:9100;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.7)';
   var box=document.createElement('div');
@@ -1242,12 +1233,16 @@ function openAutoBkRestore443(){
   var ttl=document.createElement('div'); ttl.style.cssText='font-weight:700;font-size:15px'; ttl.textContent='書込みを戻す'; box.appendChild(ttl);
   var tabs=document.createElement('div'); tabs.style.cssText='display:flex;gap:6px'; box.appendChild(tabs);
   function mkTab(k,label){ var b=document.createElement('button'); b.textContent=label; b.dataset.k=k; b.style.cssText='flex:1;padding:8px;border-radius:9px;border:1px solid #4a7a9a;cursor:pointer;font-size:13px;font-weight:700'; b.onclick=function(){ src=k; render(); }; tabs.appendChild(b); return b; }
-  var tDv=mkTab('dv','IndexedDBの書込み履歴'), tBk=mkTab('bk','自動バックアップ(直近5世代)'), tSc=mkTab('scan','保存領域を全て探す');
+  var tHi=mkTab('hist','履歴(最長30日)'), tDv=mkTab('dv','最新の保存内容'), tBk=mkTab('bk','自動バックアップ(直近5世代)'), tSc=mkTab('scan','保存領域を全て探す');
   var note=document.createElement('div'); note.style.cssText='font-size:12px;color:#8fa8c8;line-height:1.5'; box.appendChild(note);
   var tg=document.createElement('button'); tg.style.cssText='align-self:flex-start;padding:5px 10px;border-radius:8px;border:1px solid #4a7a9a;background:transparent;color:#bfe6ff;cursor:pointer;font-size:12px'; box.appendChild(tg);
   var qBox=document.createElement('input'); qBox.type='text'; qBox.placeholder='検索(ファイル名・保存場所・ラベル。スペースで複数語)'; qBox.autocomplete='off';
-  qBox.style.cssText='display:none;padding:9px 10px;border-radius:9px;border:1px solid #4a7a9a;background:#0b121b;color:#cfe0f5;font-size:14px;outline:none';
-  box.appendChild(qBox);
+  qBox.style.cssText='padding:9px 10px;border-radius:9px;border:1px solid #4a7a9a;background:#0b121b;color:#cfe0f5;font-size:14px;outline:none';
+  var qRow=document.createElement('div'); qRow.style.cssText='display:none;gap:8px;align-items:stretch'; qBox.style.flex='1'; qBox.style.minWidth='0';
+  var sortSel=document.createElement('select'); sortSel.style.cssText='padding:8px;border-radius:9px;border:1px solid #4a7a9a;background:#0b121b;color:#cfe0f5;font-size:13px;outline:none';
+  [['dateDesc','日付が新しい順'],['dateAsc','日付が古い順'],['count','書込みが多い順'],['name','ファイル名順']].forEach(function(o){ var op=document.createElement('option'); op.value=o[0]; op.textContent=o[1]; sortSel.appendChild(op); });
+  try{ var _sv446=localStorage.getItem('dv_scanSort446'); if(_sv446&&['dateDesc','dateAsc','count','name'].indexOf(_sv446)>=0) sortSel.value=_sv446; }catch(e){}
+  qRow.appendChild(qBox); qRow.appendChild(sortSel); box.appendChild(qRow);
   var scanRows=null, scanNames=[]; // V4_46: 全探索の結果は保持し、検索欄の入力で絞り込む(再探索しない)
   var list=document.createElement('div'); list.style.cssText='overflow-y:auto;display:flex;flex-direction:column;gap:6px;min-height:80px'; box.appendChild(list);
   var close=document.createElement('button'); close.textContent='閉じる'; close.style.cssText='padding:9px;border-radius:10px;border:1px solid #3a4a68;background:transparent;color:#9fb4d4;cursor:pointer;font-size:14px';
@@ -1264,21 +1259,42 @@ function openAutoBkRestore443(){
     row.appendChild(tx); row.appendChild(b); list.appendChild(row);
   }
   function render(){
+    tHi.style.background=src==='hist'?'#00d4ff':'transparent'; tHi.style.color=src==='hist'?'#000':'#bfe6ff';
     tDv.style.background=src==='dv'?'#00d4ff':'transparent'; tDv.style.color=src==='dv'?'#000':'#bfe6ff';
     tBk.style.background=src==='bk'?'#00d4ff':'transparent'; tBk.style.color=src==='bk'?'#000':'#bfe6ff';
     tSc.style.background=src==='scan'?'#00d4ff':'transparent'; tSc.style.color=src==='scan'?'#000':'#bfe6ff';
-    tg.style.display=(src==='scan')?'none':''; qBox.style.display=(src==='scan')?'':'none';
-    note.textContent=src==='dv'
+    tg.style.display=(src==='scan')?'none':''; qRow.style.display=(src==='scan')?'flex':'none';
+    note.textContent=src==='hist'?'書込みの履歴です。直近1時間は約1分ごと、24時間以内は1時間ごと、30日以内は1日ごとに残ります。閉じたファイルの分も残ります。戻す前の今の状態は別に残ります。':src==='dv'
       ?'この端末のIndexedDBに保存されている、ファイルごとの最新の書込み履歴です。「今のファイル」は、名前が同じものも含めて表示します。戻す前の今の状態は別に残ります。'
       :(src==='scan'?'このアプリの保存領域(localStorageと、この端末にある全てのIndexedDB)を端から調べ、書込みが入っている記録を全て拾います。古い版のデータが見つかることがあります。戻す前の今の状態は別に残ります。':'開いているタブのファイルについて、自動で残っているバックアップ(直近5世代・約60秒ごと)です。戻す前の今の状態は別に残ります。');
     tg.textContent=allMode?'今のファイルだけを表示':'すべてのファイルを表示';
     list.innerHTML=''; msgRow('読み込み中…');
-    if(src==='scan'){
+    if(src==='hist'){
+      _histMeta448().then(function(all){
+        if(src!=='hist') return; list.innerHTML='';
+        var rows=all.filter(function(r){return allMode||r.fk===curFk;}).sort(function(a,b){return b.ts-a.ts||b.id-a.id;});
+        if(!rows.length){ msgRow(allMode?'履歴はまだありません。V4_48以降の書込みから残ります。':'このファイルの履歴はまだありません。「すべてのファイルを表示」で他のファイルも探せます。'); return; }
+        rows.forEach(function(r){
+          addRow(_bkFmtTs443(r.ts)+(r.label?'  〔'+r.label+'〕':''),'書込み '+r.ns+'件 / 寸法 '+r.nd+'件'+(allMode?'  ・ '+(r.name||r.fk):''),function(){
+            if(!curFk||currentFileIdx<0){ alert('先に、書込みを戻したいファイルを開いてください'); return; }
+            if(!confirm((r.fk!==curFk?'【注意】これは別のファイル('+(r.name||r.fk)+')の履歴です。\n\n':'')+_bkFmtTs443(r.ts)+' の状態(書込み'+r.ns+'件・寸法'+r.nd+'件)へ戻しますか？\n\n今の状態は「復元前の状態」として、自動バックアップの欄に残します。')) return;
+            _histBody448(r.id).then(function(d){ if(!d){ alert('履歴を読み込めませんでした'); return; } _applyRecToCurrent444({strokes:d[0],dims:d[1]},'履歴から戻しました',function(){ render(); }); });
+          });
+        });
+      },function(){ if(src!=='hist') return; list.innerHTML=''; msgRow('履歴を読み込めませんでした。少し待ってからもう一度開いてください。','#e8a0a0'); });
+    }else if(src==='scan'){
       function showScan(){
         list.innerHTML='';
         var words=(qBox.value||'').toLowerCase().split(/[\s　]+/).filter(Boolean);
         var all=scanRows||[];
         var shown=all.filter(function(r){ var hay=(r.name+' '+r.src+' '+(r.label||'')+' '+(r.ts?_bkFmtTs443(r.ts):'')).toLowerCase(); return words.every(function(w){return hay.indexOf(w)>=0;}); });
+        var mode=sortSel.value; // V4_47: 並び順(日付が無い記録=localStorage等は、日付順では末尾)
+        shown=shown.slice().sort(function(a,b){
+          if(mode==='name') return String(a.name).localeCompare(String(b.name),'ja',{numeric:true})||(b.ts-a.ts);
+          if(mode==='count') return (b.ns+b.nd)-(a.ns+a.nd)||(b.ts-a.ts);
+          if(mode==='dateAsc'){ if(!a.ts&&!b.ts) return 0; if(!a.ts) return 1; if(!b.ts) return -1; return a.ts-b.ts; }
+          if(!a.ts&&!b.ts) return 0; if(!a.ts) return 1; if(!b.ts) return -1; return b.ts-a.ts;
+        });
         var sum=document.createElement('div'); sum.style.cssText='font-size:12px;color:#8fa8c8;line-height:1.5';
         sum.textContent='調べたIndexedDB: '+(scanNames.length?scanNames.join(' / '):'(なし)')+'  ・  書込みを含む記録: '+all.length+'件'+(words.length?'(検索に一致: '+shown.length+'件)':'');
         list.appendChild(sum);
@@ -1292,7 +1308,7 @@ function openAutoBkRestore443(){
           });
         });
       }
-      qBox.oninput=showScan;
+      qBox.oninput=showScan; sortSel.onchange=function(){ try{ localStorage.setItem('dv_scanSort446',sortSel.value); }catch(e){} showScan(); };
       if(scanRows){ showScan(); }
       else{
         _scanAll445(function(n){ list.innerHTML=''; msgRow('調べています… '+n); },function(rows,names){

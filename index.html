@@ -1274,6 +1274,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
   <button id="tabScrollLeftBtn" class="tab-scroll-btn" title="左へスクロール">‹</button>
   <div id="tabBar"></div>
   <button id="tabScrollRightBtn" class="tab-scroll-btn" title="右へスクロール">›</button>
+  <button id="saveStat448" title="書込みの保存状態。押すと履歴から戻せます" style="display:none;flex-shrink:0;min-width:86px;padding:0 10px;border:none;border-left:1px solid #2a3040;border-bottom:1px solid #2a3040;background:transparent;font-size:12px;font-weight:700;line-height:1.3;white-space:pre-line;cursor:pointer"></button> <!-- V4_48 -->
   <!-- V1_214: 「☰」記号をやめ、#pdfThumbBtnと同じグリッドアイコン+「ファイル一覧」の
        文字ラベルに変更(何のボタンか分かりにくいとの指摘のため) -->
   <button id="tabListBtn" title="開いているファイル一覧"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg><span>ファイル一覧</span></button>
@@ -1495,7 +1496,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
        非表示に戻る)、既存のボタン・入力欄自体・そのイベントリスナーは一切変更しない
        (単に親要素の表示/非表示を切り替えるだけ) -->
   <div class="sp-section"> <!-- V4_43: 自動バックアップから戻す(開発者用ボタンを押さなくても使える) -->
-    <button id="autoBkRestoreBtn443" class="sp-action-btn" title="開いているファイルの自動バックアップ(直近5世代)を一覧し、選んだ時点の書込みへ戻します。戻す前の今の状態も別に残ります">書込みを戻す(IndexedDB・自動バックアップ・全探索)</button>
+    <button id="autoBkRestoreBtn443" class="sp-action-btn" title="開いているファイルの自動バックアップ(直近5世代)を一覧し、選んだ時点の書込みへ戻します。戻す前の今の状態も別に残ります">書込みを戻す(履歴・バックアップ)</button>
   </div>
   <div class="sp-section">
     <button id="devToolsToggleBtn" class="sp-action-btn" style="background:#5a1f1f;color:#ff9d9d;border:1px solid #8a2f2f">開発者用ボタン</button>
@@ -1957,7 +1958,8 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="utils.js?v=257"></script>
 <script src="ui.js?v=258"></script>
 <script src="dialog.js?v=261"></script>
-<script src="storage.js?v=269"></script>
+<script src="storage.js?v=271"></script>
+<script src="history.js?v=1"></script>
 <!-- V2_57: 「ページを開いてすぐファイルを開くと遅い(特にネットワークが遅いホスティング先で顕著)」
      の対応。このNotoSansJP.js(約3MB、HD-PDF書出でのみ使用するフォントデータ)を他の全スクリプトより
      前で同期読み込みしていたため、ダウンロードが遅い環境ではこのファイル1つのせいで、後続の
@@ -1982,7 +1984,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_46';
+const APP_VERSION = 'V4_48';
 
 // =========================================================
 // グローバル状態
@@ -2809,17 +2811,7 @@ async function _openOneFile202(f, e, _busyManagedByCaller){
     // 検索して開くのopenDxfFromDb)も同じ書き方だったため、3箇所とも_dvOpenIdb()を
     // 使うよう統一し、2回目以降のファイルオープンでは接続確立を省略できるようにした
     {var _fkP57=_fileKey(f.name,f.size);
-    var _dvP57=await new Promise(function(resolve){
-      _dvOpenIdb(function(err,db){
-        if(err){resolve(null);return;}
-        try{
-          var _txP57=db.transaction('dv','readonly');
-          var _grP57=_txP57.objectStore('dv').get(_fkP57);
-          _grP57.onsuccess=function(){resolve(_grP57.result||null);};
-          _grP57.onerror=function(){resolve(null);};
-        }catch(e2){resolve(null);}
-      });
-    });
+    var _dvP57=await _dvOpenRead448(_fkP57); // V4_48: 読めない時に「書込みなし」と扱わない
     if(_dvP57){if(_dvP57.dims&&_dvP57.dims.length>0)dims=_dvP57.dims;if(_dvP57.strokes&&_dvP57.strokes.length>0)strokes=_dvP57.strokes;}}
     // V2_57: 「ファイルを開くのが実機で数秒〜7秒かかる」の実測で、原因はここ(Supabaseへの
     // 注記復元問い合わせ)だったと判明。氏名・合言葉でクラウド同期を有効にしている場合、
@@ -2887,17 +2879,7 @@ async function _openOneFile202(f, e, _busyManagedByCaller){
       // V2_57: PDF分岐と同じ理由でindexedDB.open()の都度接続をやめ、_dvOpenIdb()
       // (storage.js、接続キャッシュ済み)を使うよう統一
       {var _fkR=_fileKey(f.name,f.size);
-      var _dvR=await new Promise(function(resolve){
-        _dvOpenIdb(function(err,db){
-          if(err){resolve(null);return;}
-          try{
-            var _tx2=db.transaction('dv','readonly');
-            var _gr2=_tx2.objectStore('dv').get(_fkR);
-            _gr2.onsuccess=function(){resolve(_gr2.result||null);};
-            _gr2.onerror=function(){resolve(null);};
-          }catch(e2){resolve(null);}
-        });
-      });
+      var _dvR=await _dvOpenRead448(_fkR); // V4_48: 読めない時に「書込みなし」と扱わない
       if(_dvR){if(_dvR.dims&&_dvR.dims.length>0)dims=_dvR.dims;if(_dvR.strokes&&_dvR.strokes.length>0)strokes=_dvR.strokes;}}
       // V2_57: 「ファイルを開くのが実機で数秒〜7秒かかる」という報告を実測したところ、
       // 原因はここ(Supabaseへの注記復元問い合わせ)だった(実測でクラウド同期だけで7070ms)。
@@ -3575,6 +3557,8 @@ function closeTab(idx){
 function doCloseTab(idx){
   if(openFiles[idx]&&openFiles[idx].locked){ _tabLockMsg113(); return false; } // V4_13: すべての閉じる経路の最終ガード
   verify('doCloseTab',{idx:idx,currentFileIdx:currentFileIdx});
+  // V4_48: 書いてすぐ閉じても消えないよう、閉じる前に保存する
+  try{ if(idx===currentFileIdx) _dvAutoSave(); else if(openFiles[idx]) _wsIdbPut429(openFiles[idx]); }catch(e){}
   // V0_140: saveCurrentFileState廃止 → viewport状態のみinline同期
   // V1_40: 別タブを閉じる際も現在表示中タブのpdfDoc/pdfImage/pdfPageNumを
   // 退避する（無いとPDF表示中に他タブを閉じただけでPDFが消える不具合があった）
@@ -3825,6 +3809,7 @@ if(_diagBtn21) _diagBtn21.addEventListener('click',async function(){
     {name:'dxfViewerFilesDB',label:'ファイル本体',stores:['dxfFiles']},
     {name:'dxfViewerDxfviewDB',label:'書込み履歴',stores:['dv']},
     {name:'dxfViewerBackupDB',label:'自動バックアップ',stores:['backups']},
+    {name:'dxfViewerHistoryDB',label:'履歴(30日)',stores:['meta','body']},
     {name:'dxfViewerDB',label:'検索インデックス',stores:['dxfIndex','dxfIndexProfiles','dxfIndexProfileRecords']},
     {name:'dxfViewerSettingsDB',label:'設定',stores:['s']}
   ];
@@ -10390,17 +10375,7 @@ async function openDxfFromDb(name,buf,keyword,folder,page,sheet,queueInfo){ // V
       hiddenLayers.clear(); strokes=[]; dims=[]; images=[]; // V0_160: savedViewsはグローバルのためリセットしない
       // V2_57: 他2箇所と同じ理由でindexedDB.open()の都度接続をやめ、_dvOpenIdb()
       // (storage.js、接続キャッシュ済み)を使うよう統一
-      var _dvR=await new Promise(function(resolve){
-        _dvOpenIdb(function(err,db){
-          if(err){resolve(null);return;}
-          try{
-            var _tx2=db.transaction('dv','readonly');
-            var _gr2=_tx2.objectStore('dv').get(_fk);
-            _gr2.onsuccess=function(){resolve(_gr2.result||null);};
-            _gr2.onerror=function(){resolve(null);};
-          }catch(e2){resolve(null);}
-        });
-      });
+      var _dvR=await _dvOpenRead448(_fk); // V4_48: 読めない時に「書込みなし」と扱わない
       // 保存データが存在する場合のみ上書き（存在しない場合は空配列のまま）
       if(_dvR){
         if(_dvR.strokes&&_dvR.strokes.length>0) strokes=_dvR.strokes;
