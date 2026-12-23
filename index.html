@@ -226,7 +226,7 @@ tr.excel-sort-row td{font-weight:700;background:#ffd6e8;border-top:2px solid #d8
 #vbmPop{display:none;position:fixed;right:10px;top:120px;z-index:5600;
   flex-direction:column;align-items:center;gap:8px;
   background:rgba(10,14,20,.88);border:1.5px solid rgba(0,212,255,0.4);border-radius:16px;
-  padding:10px 8px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  width:max-content;padding:10px 8px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
   box-shadow:0 8px 32px rgba(0,0,0,.65)}
 #vbmPop.on{display:flex}
 /* V2_60: 「記憶VIEW」ラベル部分を掴んでポップアップ枠自体を任意の位置へ移動できるようにする。
@@ -1984,7 +1984,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_50';
+const APP_VERSION = 'V4_51';
 
 // =========================================================
 // グローバル状態
@@ -5060,13 +5060,19 @@ function _vbmToggleBtnUI(on){
   _handle260.addEventListener('pointerup',_dragEnd260);
   _handle260.addEventListener('pointercancel',_dragEnd260);
   // 画面回転・リサイズ時に画面外へはみ出さないよう補正
-  window.addEventListener('resize',function(){
+  // V4_51: 動かしていない(CSS既定=右端10px)時は何もしない。従来は回転・画面サイズ変更で、右端指定を残したまま
+  //        左位置も設定していたため、左右の両方に引っ張られて幅広になっていた
+  function _fit451(){
+    if(_pop260.style.right!=='auto')return;
     var r=_pop260.getBoundingClientRect();
-    if(r.left===0&&r.top===0)return; // CSS既定(right指定)のままなら何もしない
+    if(!r.width)return; // 非表示中(開いた時に補正する)
     var maxL=window.innerWidth-r.width, maxT=window.innerHeight-r.height;
     _pop260.style.left=_clamp260(r.left,maxL>0?maxL:0)+'px';
     _pop260.style.top=_clamp260(r.top,maxT>0?maxT:0)+'px';
-  });
+  }
+  window.addEventListener('resize',_fit451);
+  var _tgl451=document.getElementById('vbmToggleBtn');
+  if(_tgl451)_tgl451.addEventListener('click',_fit451); // 閉じている間に回転した場合も、開いた時に画面内へ戻す
 })();
 
 
