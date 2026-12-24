@@ -1954,7 +1954,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <!-- V0_148.1: 全ローカルJSに ?v= を付与（バージョンアップ時にSafari/PWAが旧JSキャッシュを使い
      新HTMLと混在して計測不能等が起きるバグの修正。以後のバージョンアップでは必ずv=も更新すること） -->
 <script src="layer.js?v=257"></script>
-<script src="viewer.js?v=264"></script>
+<script src="viewer.js?v=265"></script>
 <script src="utils.js?v=257"></script>
 <script src="ui.js?v=258"></script>
 <script src="dialog.js?v=261"></script>
@@ -1979,12 +1979,12 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="stroke-text.js?v=257"></script>
 <!-- V1_78: PC(マウス・キーボード)向けの追加機能。iPadのタッチ/Apple Pencil操作には
      影響しない「追加のみ」の実装（詳細はpc.js冒頭コメント参照） -->
-<script src="pc.js?v=278"></script>
+<script src="pc.js?v=279"></script>
 <!-- V1_01: 図面ごとの注記(strokes/dims)をSupabaseへ自動保存・自動復元するための追加 -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_51';
+const APP_VERSION = 'V4_52';
 
 // =========================================================
 // グローバル状態
@@ -5247,7 +5247,13 @@ updateToolColorDots();
 // scheduleSave, doSave, saveFile, tryRestore → storage.js
 
 // リサイズ
-const ro=new ResizeObserver(resizeCanvas);ro.observe(stage);
+// V4_52: 大きさが変わっていない時はキャンバスを作り直さない(作り直すと一瞬消えてちらつくため)
+const ro=new ResizeObserver(function(){
+  if(window._lnkLayout52) window._lnkLayout52();
+  const d=window.devicePixelRatio||1,r=stage.getBoundingClientRect();
+  if(cv.width===Math.round(r.width*d)&&cv.height===Math.round(r.height*d)&&cv.style.width===r.width+'px'){ scheduleDraw(); return; }
+  resizeCanvas();
+});ro.observe(stage);
 // V3_107: 起動時の前回復元が終わる前に、ダブルクリックで渡されたファイルを開くと、あとから復元処理が
 // 画面を前回のファイルで上書きしていた。復元の完了を待てるようPromiseで保持する
 // V3_107(実験): PDF/DXFのダブルクリックは「新しいウィンドウ」で開く(manifestのnavigate-new)。開いたままの
@@ -7562,6 +7568,7 @@ window.resetANG=resetANG;
 var SW={active:false, penDown:false, p1:null, cur:null, purpose:'subwindow'};
 function resetSW(){
   SW.active=false; SW.penDown=false; SW.p1=null; SW.cur=null; SW.purpose='subwindow';
+  _lnkPickHide52();
 }
 
 SW.handleDown=function(sx,sy){
@@ -7638,11 +7645,12 @@ var SW_FILLS=['rgba(240,120,0,.12)','rgba(0,160,255,.12)','rgba(0,200,80,.12)','
 // 常に最新の表示範囲に追従する（M_Viewerのsubwin:transformイベントに相当する
 // 専用の仕組みは不要。既存のrafLoopがメイン画面の再描画のたびに呼ばれるため）。
 function _drawSubRangeOverlays(){
-  if(subWindows.length===0)return;
+  if(!subWindows.some(function(s){return !s.linked;}))return;
   var dpr=window.devicePixelRatio||1;
   octx.save();
   octx.scale(dpr,dpr);
   subWindows.forEach(function(sw){
+    if(sw.linked) return; // V4_52: 連動窓の範囲枠は出さない
     // サブ窓canvasの4隅(0,0)〜(W,H)をサブ窓自身のtx/ty/scaleでワールド座標に戻し、
     // それをメイン画面の(現在の)tx/ty/scaleで画面座標に変換する。
     var wx1=(0-sw.tx)/sw.scale, wy1=-(0-sw.ty)/sw.scale;
@@ -7726,6 +7734,7 @@ document.getElementById('subWinBtn').addEventListener('click',function(){
   SW.active=true;
   document.querySelectorAll('.tool-btn').forEach(function(b){b.classList.remove('active');});
   _swUpdateBtnUI(true);
+  _lnkPickShow52();
   showGuide('サブ窓：範囲を対角にドラッグしてください',0); // V0_153.1: 2タップ→ドラッグ方式に変更
 });
 
@@ -7736,7 +7745,7 @@ document.getElementById('subWinBtn').addEventListener('click',function(){
 window.addEventListener('resize',function(){
   try{
     subWindows.forEach(function(s){
-      var e=s.el; if(!e||e.parentNode!==document.body||s.inPip78) return;
+      var e=s.el; if(s.linked||!e||e.parentNode!==document.body||s.inPip78) return;
       var w=Math.min(e.offsetWidth,window.innerWidth), h=Math.min(e.offsetHeight,window.innerHeight);
       if(w!==e.offsetWidth||h!==e.offsetHeight){ // 画面より大きくなっていたら、画面に収まる大きさへ縮める(中身も再描画)
         e.style.width=w+'px'; e.style.height=h+'px';
@@ -7764,7 +7773,7 @@ function _swlLoad82(){
 // V3_107: 名前(例:○○枠)を付けられる。表示は番号のみ(名前があれば名前も)
 function _swlLabel86(i){ var a=_swlLoad82()[i]; return (i+1)+((a&&a.name)?'('+a.name+')':''); }
 function _swlSave82(a){ try{ localStorage.setItem(SWL_KEY82,JSON.stringify(a)); return true; }catch(e){ showGuide('配置を保存できませんでした',2000); return false; } }
-function _swlList82(){ return subWindows.filter(function(s){return s.el&&s.el.parentNode===document.body&&!s.inPip78;}); }
+function _swlList82(){ return subWindows.filter(function(s){return !s.linked&&s.el&&s.el.parentNode===document.body&&!s.inPip78;}); }
 function _swlRegister82(i){
   var W=window.innerWidth,H=window.innerHeight;
   var rects=_swlList82().filter(function(s){return !s.minimized;}).map(function(s){
@@ -7787,7 +7796,7 @@ function _swlRecall82(i){
       s.el.style.left=l+'px'; s.el.style.top=t+'px'; s.el.style.width=w+'px'; s.el.style.height=h+'px';
       s.W=w; s.H=h-30;
       try{ _swResizeCanvases(s,true); _swRenderOne(s); }catch(_e){}
-    } else if(subWindows.length<2){
+    } else if(_swFree52()<2){
       var sr=stage.getBoundingClientRect();
       var p1=s2w(l-sr.left,t-sr.top), p2=s2w(l-sr.left+w,t-sr.top+h);
       createSubWindow({x1:Math.min(p1[0],p2[0]),x2:Math.max(p1[0],p2[0]),y1:Math.min(p1[1],p2[1]),y2:Math.max(p1[1],p2[1])});
@@ -7834,6 +7843,7 @@ function _swlOpenPanel82(){
 }
 var subWindows=[]; // [{id, el, cvEl, ctxEl, acEl, acCtx, ovEl, octxEl, tx,ty,scale, rectWorld, W,H}]
 var _swIdSeq=0;
+function _swFree52(){ return subWindows.filter(function(s){return !s.linked;}).length; } // V4_52: 連動窓を除いたサブ窓の数
 
 // V3_02: text入力欄・なげわアクションバー等、サブ窓内で開いたDOM要素の位置を
 // 毎フレーム正しく追従させるため、「あるovEl(canvas)がどのサブ窓に属するか」を
@@ -7861,7 +7871,7 @@ function _swComputeScale(rectWorld,W,H){
 // リサイズのたびに表示位置が初期状態にリセットされてしまうのを防ぐ）。
 
 function createSubWindow(rectWorld){
-  if(subWindows.length>=2){showGuide('サブ窓は2個まで開けます',2000);return;} // V0_153.1: 3個→2個に変更
+  if(_swFree52()>=2){showGuide('サブ窓は2個まで開けます',2000);return;} // V0_153.1: 3個→2個に変更
   var id='sw'+(_swIdSeq++);
   var HEADER_H=30;
 
@@ -7899,7 +7909,7 @@ function createSubWindow(rectWorld){
   top=Math.max(4,Math.min(window.innerHeight-H-4,top));
 
   // V0_153.1: サブ窓ごとに固有の色を割り当てる（メイン画面の範囲表示と対応させるため）
-  var _swColorIdx=subWindows.length%SW_COLORS.length;
+  var _swColorIdx=_swFree52()%SW_COLORS.length;
   var _swColor=SW_COLORS[_swColorIdx], _swFill=SW_FILLS[_swColorIdx];
 
   var el=document.createElement('div');
@@ -7985,7 +7995,7 @@ function createSubWindow(rectWorld){
       startX=p.x; startY=p.y;
       elStartLeft=parseFloat(el.style.left)||0; elStartTop=parseFloat(el.style.top)||0;
       // 最前面に
-      subWindows.forEach(function(s){s.el.style.zIndex=5000;});
+      subWindows.forEach(function(s){if(!s.linked)s.el.style.zIndex=5000;});
       el.style.zIndex=5001;
       e.preventDefault();
     }
@@ -8277,8 +8287,8 @@ function _swAttachInput(sw){
     }
   }
   function _swBringToFront(){
-    subWindows.forEach(function(s){s.el.style.zIndex=5000;});
-    sw.el.style.zIndex=5001;
+    subWindows.forEach(function(s){if(!s.linked)s.el.style.zIndex=5000;});
+    if(!sw.linked) sw.el.style.zIndex=5001;
   }
 
   // ── マウス（デスクトップ確認用の簡易対応。el自身にのみスコープ） ──
@@ -8646,7 +8656,7 @@ function _swResizeCanvases(sw,keepView){
 }
 
 // 1つのサブ窓を再描画（グローバルcv/ctx/ov/octx/tx/ty/scaleを一時退避・置換して既存のdraw()等を再利用）
-function _swRenderOne(sw){
+function _swRenderOne(sw,light){ // V4_52: light=図面本体は描き直さず、書込みと重ね描きだけ更新
   var _svCv=window.cv,_svCtx=window.ctx,_svOv=window.ov,_svOctx=window.octx;
   var _svTx=tx,_svTy=ty,_svScale=scale;
   var _svDpr=Object.getOwnPropertyDescriptor(window,'devicePixelRatio');
@@ -8665,7 +8675,7 @@ function _swRenderOne(sw){
     window.cv=sw.cvEl; window.ctx=sw.ctxEl;
     window.ov=sw.ovEl; window.octx=sw.octxEl;
     tx=sw.tx; ty=sw.ty; scale=sw.scale;
-    if(typeof draw==='function') draw();
+    if(!light&&typeof draw==='function') draw();
     if(typeof drawAnnotation==='function') drawAnnotation(sw.acCtxEl);
     if(typeof drawOverlay==='function') drawOverlay();
   }catch(e){
@@ -8685,9 +8695,135 @@ window._renderAllSubWindows=function(){
   if(subWindows.length===0)return;
   for(var i=0;i<subWindows.length;i++){
     if(subWindows[i].minimized) continue; // V1_234: 最小化中は見えないため毎フレームの再描画を省く
-    _swRenderOne(subWindows[i]);
+    _swRenderOne(subWindows[i],subWindows[i].linked&&!subWindows[i]._full52); // V4_52: 連動窓は、書いている間に図面本体を毎回描き直さない(iPadの負荷対策)
+    subWindows[i]._full52=false;
   }
 };
+
+
+// =========================================================
+// V4_52: 連動窓(画面分割)。離れた2か所を同じ拡縮で並べて見る
+//   上下分割(ori='h'): 連動窓が上。左右の位置と拡縮が連動し、上下は別々(平面⇔正面)
+//   左右分割(ori='v'): 連動窓が右。上下の位置と拡縮が連動し、左右は別々(正面⇔断面)
+//   #stageの余白(margin)で場所を空け、そこへサブ窓と同じ仕組みの窓を置く。描画・書込み・計測はサブ窓の処理をそのまま使う
+// =========================================================
+var _lnk=null, _LBAR=30, _lnkMem={}; // _lnk={sw,ori,size,ratio,bar,last,key} / _lnkMem[ファイル]=連動窓で見ていた中心(分割の向きごと)
+function _lnkTotal(){ var r=stage.getBoundingClientRect(); return _lnk&&_lnk.ori==='h'?r.height+_lnk.size:r.width+(_lnk?_lnk.size:0); }
+function _lnkClamp(s,tot){ return Math.round(Math.max(110,Math.min(tot-110,s))); }
+function _lnkKey(){ var f=openFiles[currentFileIdx]; return f?String(f.fileKey||f.name):''; }
+function _lnkSnap(){ var s=_lnk.sw; _lnk.last={mx:tx,my:ty,ms:scale,dx:s.tx,dy:s.ty,ds:s.scale}; }
+function _lnkPlace(){ // 余白と窓の位置・大きさを合わせる
+  var L=_lnk,s=L.sw,h=L.ori==='h';
+  stage.style.marginTop=h?L.size+'px':''; stage.style.marginRight=h?'':L.size+'px';
+  var r=stage.getBoundingClientRect(),e=s.el.style;
+  e.left=(h?r.left:r.right)+'px'; e.top=(h?r.top-L.size:r.top)+'px'; e.width=(h?r.width:L.size)+'px'; e.height=(h?L.size:r.height)+'px';
+  var W=Math.max(1,h?r.width:L.size-_LBAR), H=Math.max(1,h?L.size-_LBAR:r.height);
+  if(W!==s.W||H!==s.H||!s.cvEl.width||s._dpr52!==window.devicePixelRatio){ s.W=W; s.H=H; s._dpr52=window.devicePixelRatio; _swResizeCanvases(s,true); s._full52=true; }
+  var d=window.devicePixelRatio||1;
+  if(cv.width!==Math.round(r.width*d)||cv.height!==Math.round(r.height*d)) resizeCanvas();
+}
+function _lnkSetSize(size){ // 境目を動かしても、図面は画面上で動かないようにする
+  var d=size-_lnk.size; _lnk.size=size;
+  if(_lnk.ori==='h') ty-=d; else _lnk.sw.tx+=d;
+  _lnkPlace(); _lnkSnap(); scheduleDraw();
+}
+function _lnkInitView(){ // 連動窓の最初の表示。前に見ていた所があればそこ、無ければメイン画面の続き
+  var s=_lnk.sw,h=_lnk.ori==='h',m=(_lnkMem[_lnk.key]||{})[_lnk.ori],r=stage.getBoundingClientRect();
+  s.scale=scale;
+  if(h){ s.tx=tx; s.ty=(m==null)?ty+_lnk.size:s.H/2+m*scale; }
+  else { s.ty=ty; s.tx=(m==null)?tx-r.width-_LBAR:s.W/2-m*scale; }
+  s._full52=true; _lnkSnap();
+}
+window._lnkExtra52=function(){ return !_lnk?null:(_lnk.ori==='h'?{w:0,h:_lnk.size}:{w:_lnk.size,h:0}); };
+window._lnkLayout52=function(){ // 画面の回転・大きさ変更: 分割の割合を保つ
+  if(!_lnk) return;
+  var tot=_lnkTotal(), n=_lnkClamp(tot*_lnk.ratio,tot);
+  if(tot!==_lnk.tot&&n!==_lnk.size){ _lnk.tot=tot; _lnkSetSize(n); } else { _lnk.tot=tot; _lnkPlace(); }
+};
+window._lnkPre52=function(full){ // 描く直前に毎回呼ばれる。動いた方に、もう片方を合わせる
+  if(!_lnk) return;
+  if(!openFiles.length||(!doc&&!pdfImage)||excelWb){ _lnkClose(); return; }
+  var L=_lnk,s=L.sw,a=L.last,h=L.ori==='h',k=_lnkKey(),f;
+  if(k!==L.key){ L.key=k; _lnkInitView(); return; } // 別のファイルに切り替わった
+  if(tx!==a.mx||ty!==a.my||scale!==a.ms){
+    f=scale/a.ms; s.scale=scale;
+    if(h){ s.tx=tx; s.ty=(s.ty-s.H/2)*f+s.H/2; } else { s.ty=ty; s.tx=(s.tx-s.W/2)*f+s.W/2; }
+    s._full52=true;
+  }else if(s.tx!==a.dx||s.ty!==a.dy||s.scale!==a.ds){
+    var r=stage.getBoundingClientRect(); f=s.scale/a.ds; scale=s.scale;
+    if(h){ tx=s.tx; ty=(ty-r.height/2)*f+r.height/2; } else { ty=s.ty; tx=(tx-r.width/2)*f+r.width/2; }
+    s._full52=true;
+  }
+  if(full) s._full52=true;
+  _lnkSnap();
+  var m=_lnkMem[k]=_lnkMem[k]||{}; m[L.ori]=h?(s.ty-s.H/2)/s.scale:(s.W/2-s.tx)/s.scale;
+};
+function _lnkClose(){
+  if(!_lnk) return; var L=_lnk,s=L.sw; _lnk=null;
+  var i=subWindows.indexOf(s); if(i>=0) subWindows.splice(i,1); window.subWindows=undefined;
+  if(typeof window._closeTextInputIfOwnedBySw92==='function') window._closeTextInputIfOwnedBySw92(s);
+  if(typeof window._lassoHideActionBarIfOwnedBySw90==='function') window._lassoHideActionBarIfOwnedBySw90(s);
+  stage.style.marginTop=''; stage.style.marginRight='';
+  if(L.ori==='h') ty+=L.size; // メイン画面の図面が、画面上で動かないようにする
+  if(s.el.parentNode) s.el.parentNode.removeChild(s.el);
+  resizeCanvas();
+}
+window._lnkClose52=_lnkClose;
+function _lnkOpen(ori){
+  if((!doc&&!pdfImage)||excelWb){ showGuide('図面がありません',1500); return; }
+  _lnkClose();
+  var h=ori==='h', r=stage.getBoundingClientRect(), tot=h?r.height:r.width;
+  if(tot<260){ showGuide('画面が狭いため分割できません',2000); return; }
+  var ratio=0.5; try{ var q=parseFloat(localStorage.getItem('dv_lnkRatio52_'+ori)); if(q>0.1&&q<0.9) ratio=q; }catch(e){}
+  var el=document.createElement('div'); el.className='lnk-window'; el.id='lnkWin52';
+  el.style.cssText='position:fixed;z-index:40;display:flex;flex-direction:'+(h?'column':'row-reverse')+';overflow:hidden;touch-action:none;background:#131921';
+  var body=document.createElement('div'); body.style.cssText='position:relative;flex:1;min-width:0;min-height:0;overflow:hidden';
+  var cs=[0,1,2].map(function(){ var c=document.createElement('canvas'); c.style.cssText='position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none'; body.appendChild(c); return c; });
+  var bar=document.createElement('div'); bar.id='lnkBar52';
+  bar.style.cssText='flex:0 0 '+_LBAR+'px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:10px;background:#1c2c44;touch-action:none;user-select:none;-webkit-user-select:none;'+
+    (h?'flex-direction:row;cursor:ns-resize;border-top:1px solid #4a7a9a;border-bottom:1px solid #4a7a9a':'flex-direction:column;cursor:ew-resize;border-left:1px solid #4a7a9a;border-right:1px solid #4a7a9a');
+  var grip=document.createElement('span'); grip.style.cssText='background:#8fb4d8;border-radius:3px;'+(h?'width:60px;height:5px':'width:5px;height:60px');
+  function mk(t,title,fn){ var b=document.createElement('button'); b.type='button'; b.textContent=t; b.title=title;
+    b.style.cssText='flex:none;border:1px solid #4a7a9a;border-radius:6px;background:#26405e;color:#e6f2ff;font-size:12px;font-weight:700;cursor:pointer;line-height:1.15;padding:0;'+(h?'height:26px;min-width:64px':'width:26px;min-height:66px;white-space:pre-line');
+    b.addEventListener('pointerdown',function(e){ e.stopPropagation(); }); b.addEventListener('click',fn); return b; }
+  bar.appendChild(mk(h?'左右分割':'上\n下\n分\n割','分割の向きを変える',function(){ _lnkOpen(h?'v':'h'); }));
+  bar.appendChild(grip);
+  bar.appendChild(mk(h?'✕ 閉じる':'✕','連動窓を閉じる',_lnkClose));
+  el.appendChild(body); el.appendChild(bar); document.body.appendChild(el);
+  var sw={id:'lnk52',el:el,cvEl:cs[0],acEl:cs[1],ovEl:cs[2],ctxEl:cs[0].getContext('2d'),acCtxEl:cs[1].getContext('2d'),octxEl:cs[2].getContext('2d'),
+    rectWorld:{x1:0,y1:0,x2:1,y2:1},W:0,H:0,tx:tx,ty:ty,scale:scale,_userNavigated:true,minimized:false,linked:true,_full52:true};
+  subWindows.push(sw); window.subWindows=[sw]; // PDFの高解像度化(viewer.js)に、連動窓の範囲も含める
+  _lnk={sw:sw,ori:ori,size:0,ratio:ratio,tot:tot,key:_lnkKey(),last:{}};
+  _lnk.size=_lnkClamp(tot*ratio,tot);
+  if(h) ty-=_lnk.size; // メイン画面の図面が、画面上で動かないようにする
+  _lnkPlace(); _lnkInitView(); _swAttachInput(sw);
+  // 境目のドラッグ
+  var g=null, want=0, raf=0;
+  bar.addEventListener('pointerdown',function(e){ g={p:h?e.clientY:e.clientX,s:_lnk.size}; try{ bar.setPointerCapture(e.pointerId); }catch(x){} e.preventDefault(); });
+  bar.addEventListener('pointermove',function(e){ if(!g||!_lnk) return; var d=(h?e.clientY:e.clientX)-g.p, t=_lnkTotal(); want=_lnkClamp(g.s+(h?d:-d),t);
+    if(!raf) raf=requestAnimationFrame(function(){ raf=0; if(!_lnk||_lnk.sw!==sw||want===_lnk.size) return; _lnkSetSize(want); _lnk.ratio=want/_lnkTotal(); }); });
+  function up(){ if(!g) return; g=null; if(_lnk) try{ localStorage.setItem('dv_lnkRatio52_'+ori,String(_lnk.ratio)); }catch(x){} }
+  bar.addEventListener('pointerup',up); bar.addEventListener('pointercancel',up);
+  scheduleDraw();
+  showGuide(h?'上の窓を上下に動かして、見たい所を出してください(左右と拡縮は連動)':'右の窓を左右に動かして、見たい所を出してください(上下と拡縮は連動)',3500);
+}
+window._lnkOpen52=_lnkOpen;
+// サブ窓ボタンを押した時、ボタンの下に出す選択肢(範囲ドラッグで今まで通りのサブ窓も作れる)
+function _lnkPickHide52(){ var b=document.getElementById('lnkPick52'); if(b) b.remove(); }
+function _lnkPickShow52(){
+  _lnkPickHide52();
+  var p=document.createElement('div'); p.id='lnkPick52';
+  p.style.cssText='position:fixed;z-index:5600;display:flex;gap:8px;align-items:center;background:#1c2536;border:1.5px solid #2ecc71;border-radius:12px;padding:8px 10px;box-shadow:0 8px 30px rgba(0,0,0,.6);color:#cfe0f5;font-size:12px;font-weight:700';
+  var t=document.createElement('span'); t.textContent='連動窓'; p.appendChild(t);
+  [['h','上下分割'],['v','左右分割']].concat(_lnk?[['x','閉じる']]:[]).forEach(function(o){
+    var b=document.createElement('button'); b.type='button'; b.textContent=o[1];
+    b.style.cssText='min-height:40px;padding:0 14px;border-radius:9px;border:1px solid #4a7a9a;background:#26405e;color:#e6f2ff;font-size:14px;font-weight:700;cursor:pointer';
+    b.addEventListener('click',function(){ resetSW(); hideGuide(); _swUpdateBtnUI(false); _swRestoreSel87(); if(o[0]==='x') _lnkClose(); else _lnkOpen(o[0]); });
+    p.appendChild(b); });
+  document.body.appendChild(p);
+  var r=document.getElementById('subWinBtn').getBoundingClientRect();
+  p.style.left=Math.max(4,Math.min(window.innerWidth-p.offsetWidth-4,r.left))+'px'; p.style.top=(r.bottom+6)+'px';
+}
 
 })(); // end E
 

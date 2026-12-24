@@ -1129,6 +1129,9 @@ function fit(){
   const s=Math.min(W*(1-2*margin)/dw,H*(1-2*margin)/dh);
   scale=s;
   fitScale=s; // V0_83: 全体表示時のscaleを保存
+  // V4_52: fitScaleは線の太さ・文字の大きさの基準なので、連動窓で画面を分けている間も、分けていない時の画面の大きさで求める
+  var _x52=window._lnkExtra52?window._lnkExtra52():null;
+  if(_x52) fitScale=Math.min((W+_x52.w)*(1-2*margin)/dw,(H+_x52.h)*(1-2*margin)/dh);
   tx=W/2-((bb.minx+bb.maxx)/2)*s;
   ty=H/2+((bb.miny+bb.maxy)/2)*s;
 }
@@ -1141,6 +1144,7 @@ function scheduleOverlay(){needOverlay=true;needAnnotation=true;if(!rafId)rafId=
 function scheduleAnnotation(){needAnnotation=true;if(!rafId)rafId=requestAnimationFrame(rafLoop);}
 function rafLoop(){
   rafId=null;
+  if(typeof window._lnkPre52==='function') window._lnkPre52(needDraw); // V4_52: 連動窓とメイン画面の位置・拡縮を、描く前に揃える
   if(needDraw){draw();needDraw=false;}
   if(needAnnotation&&typeof drawAnnotation==='function'){drawAnnotation();needAnnotation=false;}
   if(needOverlay){drawOverlay();needOverlay=false;}

@@ -288,7 +288,7 @@
       // V3_07: 中央ボタンでパンを開始したサブ窓を最前面に持ってくる
       // (index.html側の_swBringToFrontはcreateSubWindowのローカル関数でwindow公開
       // されていないため、簡易的にこのサブ窓のz-indexだけ引き上げる)
-      if(swOwner.el) swOwner.el.style.zIndex = '5001';
+      if(swOwner.el&&!swOwner.linked) swOwner.el.style.zIndex = '5001';
     } else {
       if(typeof getPos !== 'function') return;
       var p = getPos(e);
@@ -333,7 +333,7 @@
 
   // V3_95: 検索系パネルの表示開始位置(--ovtop95)を、画面エリア(#stage)の上端に合わせる(ツールバー・ファイルタブに被らない)
   (function(){
-    function upd(){ try{ var st=document.getElementById('stage'); if(st) document.documentElement.style.setProperty('--ovtop95', Math.max(0,Math.round(st.getBoundingClientRect().top))+'px'); }catch(e){} }
+    function upd(){ try{ var st=document.getElementById('stage'); if(st) document.documentElement.style.setProperty('--ovtop95', Math.max(0,Math.round(st.getBoundingClientRect().top-(parseFloat(st.style.marginTop)||0)))+'px'); }catch(e){} }
     upd(); window.addEventListener('resize',upd);
     ['searchOverlay','allSearchOverlay','openFileOverlay'].forEach(function(id){
       var el=document.getElementById(id); if(!el||!window.MutationObserver) return;
