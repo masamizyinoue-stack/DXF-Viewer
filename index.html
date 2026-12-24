@@ -1984,7 +1984,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_53';
+const APP_VERSION = 'V4_55';
 
 // =========================================================
 // グローバル状態
@@ -8734,9 +8734,10 @@ function _lnkInitView(cont){ // 連動窓の最初の表示。前に見ていた
     try{ var b=computeBBox(), hf=(h?s.H:s.W)/2/scale, pd=hf*0.3;
       if(h?(m+hf<b.miny+pd||m-hf>b.maxy-pd):(m+hf<b.minx+pd||m-hf>b.maxx-pd)) m=null; }catch(e){}
   }
-  if(cont) m=null;
-  if(h){ s.tx=tx; s.ty=(m==null)?ty+_lnk.size:s.H/2+m*scale; }
-  else { s.ty=ty; s.tx=(m==null)?tx-r.width-_LBAR:s.W/2-m*scale; }
+  if(cont){ m=null; if(_lnkMem[_lnk.key]) _lnkMem[_lnk.key]['off'+_lnk.ori]=0; } // 「全体」で合わせも解除
+  _lnk.off=(_lnkMem[_lnk.key]||{})['off'+_lnk.ori]||0; _lnkAlnUI();
+  if(h){ s.tx=tx+_lnk.off*scale; s.ty=(m==null)?ty+_lnk.size:s.H/2+m*scale; }
+  else { s.ty=ty+_lnk.off*scale; s.tx=(m==null)?tx-r.width-_LBAR:s.W/2-m*scale; }
   s._full52=true; _lnkSnap();
 }
 window._lnkExtra52=function(){ return !_lnk?null:(_lnk.ori==='h'?{w:0,h:_lnk.size}:{w:_lnk.size,h:0}); };
@@ -8746,26 +8747,29 @@ window._lnkLayout52=function(){ // 画面の回転・大きさ変更: 分割の�
   if(tot!==_lnk.tot&&n!==_lnk.size){ _lnk.tot=tot; _lnkSetSize(n); } else { _lnk.tot=tot; _lnkPlace(); }
 };
 window._lnkPre52=function(full){ // 描く直前に毎回呼ばれる。動いた方に、もう片方を合わせる
+  _lnkPre2(full); if(_lnk&&_aln) _alnDraw();
+};
+function _lnkPre2(full){
   if(!_lnk) return;
   if(!openFiles.length||(!doc&&!pdfImage)||excelWb){ _lnkClose(); return; }
   var L=_lnk,s=L.sw,a=L.last,h=L.ori==='h',k=_lnkKey(),f;
   if(window._lnkFit52){ window._lnkFit52=false; L.key=k; _lnkInitView(true); (_lnkMem[k]=_lnkMem[k]||{})[L.ori]=null; return; } // V4_53: 「全体」→ 1枚の図面が分かれた状態へ
-  if(k!==L.key){ L.key=k; _lnkInitView(); return; } // 別のファイルに切り替わった
+  if(k!==L.key){ L.key=k; _alnEnd(); _lnkInitView(); return; } // 別のファイルに切り替わった
   if(tx!==a.mx||ty!==a.my||scale!==a.ms){
     f=scale/a.ms; s.scale=scale;
-    if(h){ s.tx=tx; s.ty=(s.ty-s.H/2)*f+s.H/2; } else { s.ty=ty; s.tx=(s.tx-s.W/2)*f+s.W/2; }
+    if(h){ s.tx=tx+L.off*scale; s.ty=(s.ty-s.H/2)*f+s.H/2; } else { s.ty=ty+L.off*scale; s.tx=(s.tx-s.W/2)*f+s.W/2; }
     s._full52=true;
   }else if(s.tx!==a.dx||s.ty!==a.dy||s.scale!==a.ds){
     var r=stage.getBoundingClientRect(); f=s.scale/a.ds; scale=s.scale;
-    if(h){ tx=s.tx; ty=(ty-r.height/2)*f+r.height/2; } else { ty=s.ty; tx=(tx-r.width/2)*f+r.width/2; }
+    if(h){ tx=s.tx-L.off*scale; ty=(ty-r.height/2)*f+r.height/2; } else { ty=s.ty-L.off*scale; tx=(tx-r.width/2)*f+r.width/2; }
     s._full52=true;
   }
   if(full) s._full52=true;
   _lnkSnap();
   var m=_lnkMem[k]=_lnkMem[k]||{}; m[L.ori]=h?(s.ty-s.H/2)/s.scale:(s.W/2-s.tx)/s.scale;
-};
+}
 function _lnkClose(){
-  if(!_lnk) return; var L=_lnk,s=L.sw; _lnk=null;
+  if(!_lnk) return; _alnEnd(); var L=_lnk,s=L.sw; _lnk=null;
   var i=subWindows.indexOf(s); if(i>=0) subWindows.splice(i,1); window.subWindows=undefined;
   if(typeof window._closeTextInputIfOwnedBySw92==='function') window._closeTextInputIfOwnedBySw92(s);
   if(typeof window._lassoHideActionBarIfOwnedBySw90==='function') window._lassoHideActionBarIfOwnedBySw90(s);
@@ -8794,12 +8798,14 @@ function _lnkOpen(ori){
     b.addEventListener('pointerdown',function(e){ e.stopPropagation(); }); b.addEventListener('click',fn); return b; }
   bar.appendChild(mk(h?'左右分割':'上\n下\n分\n割','分割の向きを変える',function(){ _lnkOpen(h?'v':'h'); }));
   bar.appendChild(grip);
+  var alb=mk('','2つの窓の'+(h?'左右の位置':'高さ')+'を合わせる',function(){ if(_aln) { _alnEnd(); hideGuide(); } else _alnStart(); }); alb.id='lnkAln54'; bar.appendChild(alb);
+  var alx=mk(h?'解除':'解\n除','合わせを解除する(拡大・表示位置はそのまま)',_alnClear); alx.id='lnkAlnX55'; alx.style.display='none'; bar.appendChild(alx); // V4_55
   bar.appendChild(mk(h?'✕ 閉じる':'✕','連動窓を閉じる',_lnkClose));
   el.appendChild(body); el.appendChild(bar); document.body.appendChild(el);
   var sw={id:'lnk52',el:el,cvEl:cs[0],acEl:cs[1],ovEl:cs[2],ctxEl:cs[0].getContext('2d'),acCtxEl:cs[1].getContext('2d'),octxEl:cs[2].getContext('2d'),
     rectWorld:{x1:0,y1:0,x2:1,y2:1},W:0,H:0,tx:tx,ty:ty,scale:scale,_userNavigated:true,minimized:false,linked:true,_full52:true};
   subWindows.push(sw); window.subWindows=[sw]; // PDFの高解像度化(viewer.js)に、連動窓の範囲も含める
-  _lnk={sw:sw,ori:ori,size:0,ratio:ratio,tot:tot,key:_lnkKey(),last:{}};
+  _lnk={sw:sw,ori:ori,off:0,size:0,ratio:ratio,tot:tot,key:_lnkKey(),last:{}};
   _lnk.size=_lnkClamp(tot*ratio,tot);
   if(h) ty-=_lnk.size; // メイン画面の図面が、画面上で動かないようにする
   _lnkPlace(); _lnkInitView(); _swAttachInput(sw);
@@ -8814,6 +8820,98 @@ function _lnkOpen(ori){
   showGuide(h?'上の窓を上下に動かして、見たい所を出してください(左右と拡縮は連動)':'右の窓を左右に動かして、見たい所を出してください(上下と拡縮は連動)',3500);
 }
 window._lnkOpen52=_lnkOpen;
+// V4_54: 合わせる。両方の窓で線(または点)を1つずつ選ぶと、連動窓をずらして同じ高さ(上下分割では同じ左右位置)に並べる
+//   ずらす量はL.off(図面の寸法)。表示の位置だけを変え、図面・書込み・寸法の値には触れない。
+//   選んでいる間は透明な板(canvas)を両方の窓にかぶせ、ペン・消しゴム・計測が反応しないようにする(拡大・移動はできる)
+var _aln=null; // {main:{el,pick},dock:{el,pick}}
+function _lnkAlnUI(){
+  var b=document.getElementById('lnkAln54'); if(!b||!_lnk) return; var v=_lnk.ori==='v', t=_aln?'中止':(_lnk.off?'合わせ済':'合わせる');
+  var x=document.getElementById('lnkAlnX55'); if(x) x.style.display=(_lnk.off&&!_aln)?'':'none'; // 合わせている時だけ出す
+  b.textContent=v?t.split('').join('\n'):t; b.style.background=_aln?'#a0522d':(_lnk.off?'#1e6b45':'#26405e');
+}
+function _alnClear(){ // V4_55: 合わせだけを外す。連動窓を元の高さ(左右位置)へ戻し、メイン画面と拡縮は変えない
+  if(!_lnk||!_lnk.off) return; var L=_lnk,s=L.sw;
+  L.off=0; if(_lnkMem[L.key]) _lnkMem[L.key]['off'+L.ori]=0;
+  if(L.ori==='h') s.tx=tx; else s.ty=ty;
+  s._full52=true; _lnkSnap(); _lnkAlnUI(); scheduleDraw(); showGuide('合わせを解除しました',1500);
+}
+function _alnName(w){ return _lnk.ori==='h'?(w==='main'?'下':'上'):(w==='main'?'左':'右'); }
+function _alnGuide(){
+  var k=_lnk.ori==='h'?'縦の線(通り芯・梁の端など)か点':'横の線(梁の上端など)か点', n=_aln.main.pick?'dock':(_aln.dock.pick?'main':'');
+  showGuide((pdfImage&&!doc?'合わせたい位置':k)+'を、'+(n?_alnName(n)+'の窓で':'両方の窓で1つずつ')+'タップしてください',0);
+}
+function _alnStart(){
+  if(!_lnk) return; _alnEnd(); _aln={main:_alnPane('main'),dock:_alnPane('dock')}; _lnkAlnUI(); _alnGuide(); scheduleOverlay();
+}
+function _alnEnd(){
+  if(!_aln) return; clearTimeout(_aln.t); [_aln.main,_aln.dock].forEach(function(p){ if(p.el.parentNode) p.el.parentNode.removeChild(p.el); }); _aln=null; _lnkAlnUI();
+}
+window.addEventListener('keydown',function(e){ if(e.key==='Escape'&&_aln){ e.stopPropagation(); _alnEnd(); hideGuide(); } },true);
+function _alnView(w){ return w==='main'?{tx:tx,ty:ty}:{tx:_lnk.sw.tx,ty:_lnk.sw.ty}; }
+function _alnMove(w,x,y,nx,ny,f){ // 画面上の点(x,y)が(nx,ny)へ来るように動かし、f倍にする
+  var v=_alnView(w), X=nx-(x-v.tx)*f, Y=ny-(y-v.ty)*f;
+  if(w==='main'){ tx=X; ty=Y; scale*=f; } else { var s=_lnk.sw; s.tx=X; s.ty=Y; s.scale*=f; }
+  scheduleDraw();
+}
+function _alnPane(w){
+  var el=document.createElement('canvas'), P={el:el,pick:null}, pts={}, moved=false, st=null;
+  el.className='lnk-aln'; el.style.cssText='position:fixed;z-index:41;cursor:crosshair;touch-action:none;background:transparent';
+  function loc(e){ var r=el.getBoundingClientRect(); return {x:e.clientX-r.left,y:e.clientY-r.top}; }
+  function info(){ var k=Object.keys(pts), a=pts[k[0]], b=pts[k[1]]; return b?{n:2,x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)}:{n:1,x:a.x,y:a.y,d:0}; }
+  el.addEventListener('pointerdown',function(e){ if(e.button>1||_aln&&_aln.t) return; e.preventDefault(); if(Object.keys(pts).length>=2) return;
+    if(!Object.keys(pts).length) moved=e.button===1; else moved=true; // 2本指・中央ボタンは選択にしない
+    pts[e.pointerId]=loc(e); st=info(); try{ el.setPointerCapture(e.pointerId); }catch(x){} });
+  el.addEventListener('pointermove',function(e){ if(!pts[e.pointerId]||!_aln) return; var q=loc(e);
+    if(!moved){ if(Math.hypot(q.x-pts[e.pointerId].x,q.y-pts[e.pointerId].y)<10) return; moved=true; }
+    pts[e.pointerId]=q; var b=info(), f=(b.n===2&&st.d>5&&b.d>5)?b.d/st.d:1; _alnMove(w,st.x,st.y,b.x,b.y,f); st=b; });
+  function up(e){ var q=pts[e.pointerId]; if(!q) return; delete pts[e.pointerId]; if(Object.keys(pts).length){ st=info(); return; }
+    if(!moved&&e.type==='pointerup'&&_aln) _alnPick(w,q.x,q.y); }
+  el.addEventListener('pointerup',up); el.addEventListener('pointercancel',up);
+  el.addEventListener('wheel',function(e){ e.preventDefault(); var q=loc(e), d=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?800:1); _alnMove(w,q.x,q.y,q.x,q.y,Math.pow(1.15,-Math.max(-800,Math.min(800,d))/100)); },{passive:false});
+  document.body.appendChild(el); return P;
+}
+function _alnFind(x,y){ // 近くの基準を探す。戻り値 {c:合わせる座標,x,y,line}
+  if(!doc) return {c:_lnk.ori==='h'?x:y,x:x,y:y};
+  var h=_lnk.ori==='h', R=24/scale, bs=null, bd=R, os=null, od=R;
+  doc.sen.forEach(function(e){
+    if(hiddenLayers.has(e.layer)) return;
+    var d=distToSeg(x,y,e.x1,e.y1,e.x2,e.y2); if(!(d<R)) return;
+    var dx=Math.abs(e.x2-e.x1), dy=Math.abs(e.y2-e.y1), ok=h?(dy>0&&dx<=dy*1e-3):(dx>0&&dy<=dx*1e-3);
+    if(ok){ if(d<bd){ bd=d; bs=e; } } else if(d<od){ od=d; os=e; }
+  });
+  if(bs&&(bd*scale<=12||!os||bd<=od+6/scale)){ var c=h?(bs.x1+bs.x2)/2:(bs.y1+bs.y2)/2; return {c:c,x:h?c:x,y:h?y:c,line:bs}; }
+  var p=snapAt(x,y);
+  if((!p||p.type==='mid')&&os) p=Math.hypot(x-os.x1,y-os.y1)<Math.hypot(x-os.x2,y-os.y2)?{x:os.x1,y:os.y1}:{x:os.x2,y:os.y2};
+  if(!p&&bs){ var c2=h?bs.x1:bs.y1; return {c:c2,x:h?c2:x,y:h?y:c2,line:bs}; }
+  return p?{c:h?p.x:p.y,x:p.x,y:p.y}:null;
+}
+function _alnPick(w,sx,sy){
+  var v=_alnView(w), q=_alnFind((sx-v.tx)/scale,-(sy-v.ty)/scale);
+  if(!q){ showGuide('近くに線がありません。拡大して、線の上をタップしてください',0); return; }
+  _aln[w].pick=q; scheduleOverlay();
+  var a=_aln.main.pick, b=_aln.dock.pick;
+  if(!a||!b){ _alnGuide(); return; }
+  var L=_lnk, s=L.sw, h=L.ori==='h';
+  L.off=h?a.c-b.c:b.c-a.c;
+  if(h) s.tx=tx+L.off*scale; else s.ty=ty+L.off*scale;
+  (_lnkMem[L.key]=_lnkMem[L.key]||{})['off'+L.ori]=L.off;
+  s._full52=true; _lnkSnap(); scheduleDraw();
+  showGuide((h?'左右の位置':'高さ')+'を合わせました。やめる時は「解除」を押してください',3000);
+  _aln.t=setTimeout(_alnEnd,1500); // 並んだ様子を少し見せてから終わる
+}
+function _alnDraw(){
+  ['main','dock'].forEach(function(w){
+    var P=_aln[w], r=(w==='main'?stage:_lnk.sw.ovEl).getBoundingClientRect(), d=window.devicePixelRatio||1, e=P.el, W=Math.round(r.width*d), H=Math.round(r.height*d);
+    e.style.left=r.left+'px'; e.style.top=r.top+'px'; e.style.width=r.width+'px'; e.style.height=r.height+'px';
+    if(e.width!==W) e.width=W; if(e.height!==H) e.height=H;
+    var g=e.getContext('2d'); g.setTransform(d,0,0,d,0,0); g.clearRect(0,0,r.width,r.height);
+    g.strokeStyle='#ff7a00'; g.lineWidth=3; g.strokeRect(1.5,1.5,r.width-3,r.height-3); // 選択中と分かる枠
+    var q=P.pick; if(!q) return; var v=_alnView(w), X=function(x){return x*scale+v.tx;}, Y=function(y){return -y*scale+v.ty;};
+    g.lineWidth=1.5; g.setLineDash([8,6]); g.beginPath(); if(_lnk.ori==='h'){ g.moveTo(X(q.c),0); g.lineTo(X(q.c),r.height); } else { g.moveTo(0,Y(q.c)); g.lineTo(r.width,Y(q.c)); } g.stroke(); g.setLineDash([]);
+    if(q.line){ g.lineWidth=5; g.globalAlpha=.75; g.beginPath(); g.moveTo(X(q.line.x1),Y(q.line.y1)); g.lineTo(X(q.line.x2),Y(q.line.y2)); g.stroke(); g.globalAlpha=1; }
+    g.beginPath(); g.arc(X(q.x),Y(q.y),7,0,Math.PI*2); g.lineWidth=3; g.stroke();
+  });
+}
 // サブ窓ボタンを押した時、ボタンの下に出す選択肢(範囲ドラッグで今まで通りのサブ窓も作れる)
 function _lnkPickHide52(){ var b=document.getElementById('lnkPick52'); if(b) b.remove(); }
 function _lnkPickShow52(){
