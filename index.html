@@ -1984,7 +1984,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_56';
+const APP_VERSION = 'V4_57';
 
 // =========================================================
 // グローバル状態
@@ -8892,11 +8892,11 @@ function _alnClear(){ // V4_55: 合わせだけを外す。連動窓を元の高
 function _alnName(w){ return _lnk.ori==='h'?(w==='main'?'下':'上'):(w==='main'?'左':'右'); }
 function _alnGuide(pre){
   var k=_lnk.ori==='h'?(_lnk.slope?'梁に沿う線(傾きの変更)、または梁に直角の線か点':'梁に沿う線(仕切りの傾き)、または縦の線か点'):'横の線(梁の上端など)か点', n=_aln.main.pick?'dock':(_aln.dock.pick?'main':'');
-  if(pre){ showGuide(pre+_alnName(n)+'の窓で、同じ種類のもの'+(pre.indexOf('梁')===0?'(同じ傾きの線)':'(点か直角の線)')+'をタップしてください。違う時は選び直せます',0); return; }
-  showGuide((pdfImage&&!doc?'合わせたい位置':k)+'を、'+(n?_alnName(n)+'の窓で':'両方の窓で1つずつ')+'タップしてください',0);
+  if(pre){ showGuide(pre+_alnName(n)+'の窓で、同じ種類のもの'+(pre.indexOf('梁')===0?'(同じ傾きの線)':'(点か直角の線)')+'を選んでください。違う時は選び直せます',0); return; }
+  showGuide((pdfImage&&!doc?'合わせたい位置':k)+'を、'+(n?_alnName(n)+'の窓で':'両方の窓で1つずつ')+'選んでください(押したまま探して、離すと決定)',0);
 }
 function _alnStart(){
-  if(!_lnk) return; _alnEnd(); _aln={main:_alnPane('main'),dock:_alnPane('dock')}; _lnkAlnUI(); _alnGuide(); scheduleOverlay();
+  if(!_lnk) return; _alnEnd(); _aln={main:_alnPane('main'),dock:_alnPane('dock')}; _alnDraw(); _lnkAlnUI(); _alnGuide(); scheduleOverlay();
 }
 function _alnEnd(){
   if(!_aln) return; clearTimeout(_aln.t); [_aln.main,_aln.dock].forEach(function(p){ if(p.el.parentNode) p.el.parentNode.removeChild(p.el); }); _aln=null; _lnkAlnUI();
@@ -8909,26 +8909,54 @@ function _alnMove(w,x,y,nx,ny,f){ // 画面上の点(x,y)が(nx,ny)へ来るよ�
   scheduleDraw();
 }
 function _alnPane(w){
-  var el=document.createElement('canvas'), P={el:el,pick:null}, pts={}, moved=false, st=null;
+  var el=document.createElement('canvas'), P={el:el,pick:null,hover:null,cur:null}, pts={}, moved=false, st=null;
+  // V4_57: 計測と同じ操作。ペン(手書きモードでは指、PCでは左ボタン)で押したまま動かすと候補を探し、離した所で決定。
+  //   それ以外の指(ペンモードの1本指・2本指)は移動と拡大。sr={id,off,pen}: 探している最中のポインタ
+  var sr=null, raf=0;
+  function look(){ raf=0; if(!sr||!_aln||!P.cur) return; P.hover=_alnLook(w,P.cur.x,P.cur.y,sr.pen); scheduleOverlay(); }
+  function aim(e){ var q=loc(e); P.cur={x:q.x,y:q.y-sr.off,off:sr.off}; if(!raf) raf=requestAnimationFrame(look); }
+  function stop(){ sr=null; P.hover=P.cur=null; if(_aln){ _aln.busy=null; scheduleOverlay(); } }
   el.className='lnk-aln'; el.style.cssText='position:fixed;z-index:41;cursor:crosshair;touch-action:none;background:transparent';
   function loc(e){ var r=el.getBoundingClientRect(); return {x:e.clientX-r.left,y:e.clientY-r.top}; }
   function info(){ var k=Object.keys(pts), a=pts[k[0]], b=pts[k[1]]; return b?{n:2,x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)}:{n:1,x:a.x,y:a.y,d:0}; }
-  el.addEventListener('pointerdown',function(e){ if(e.button>1||_aln&&_aln.t) return; e.preventDefault(); if(Object.keys(pts).length>=2) return;
+  el.addEventListener('pointerdown',function(e){ if(e.button>1||_aln&&_aln.t) return; e.preventDefault();
+    if(_aln&&_aln.busy&&_aln.busy!==P) return; // もう片方の窓で探している間は、手のひらが触れても動かさない
+    if(sr){ if(e.pointerType==='touch'&&!sr.pen&&sr.id!=null){ pts[sr.id]=sr.at; stop(); moved=true; } else return; } // 指で探している時に2本目が触れたら拡大・移動へ。ペン中の手のひらは無視
+    if(Object.keys(pts).length>=2) return;
+    var pen=e.pointerType==='pen';
+    if(pen||(e.button===0&&!Object.keys(pts).length&&(e.pointerType==='mouse'||inputMode==='freehand'))){
+      pts={}; sr={id:e.pointerId,pen:pen,off:e.pointerType==='touch'?FINGER_CURSOR_OFFSET_Y:0,at:loc(e)}; _aln.busy=P; try{ el.setPointerCapture(e.pointerId); }catch(x){} aim(e); return; }
     if(!Object.keys(pts).length) moved=e.button===1; else moved=true; // 2本指・中央ボタンは選択にしない
     pts[e.pointerId]=loc(e); st=info(); try{ el.setPointerCapture(e.pointerId); }catch(x){} });
-  el.addEventListener('pointermove',function(e){ if(!pts[e.pointerId]||!_aln) return; var q=loc(e);
+  el.addEventListener('pointermove',function(e){
+    if(sr&&sr.id===e.pointerId){ sr.at=loc(e); aim(e); return; }
+    if(!pts[e.pointerId]||!_aln) return; var q=loc(e);
     if(!moved){ if(Math.hypot(q.x-pts[e.pointerId].x,q.y-pts[e.pointerId].y)<10) return; moved=true; }
     pts[e.pointerId]=q; var b=info(), f=(b.n===2&&st.d>5&&b.d>5)?b.d/st.d:1; _alnMove(w,st.x,st.y,b.x,b.y,f); st=b; });
-  function up(e){ var q=pts[e.pointerId]; if(!q) return; delete pts[e.pointerId]; if(Object.keys(pts).length){ st=info(); return; }
+  function up(e){
+    if(sr&&sr.id===e.pointerId){ // 離した所で決定
+      if(e.type!=='pointerup'||!_aln){ stop(); return; }
+      sr.at=loc(e); P.cur={x:sr.at.x,y:sr.at.y-sr.off,off:sr.off}; var f=_alnLook(w,P.cur.x,P.cur.y,sr.pen); stop(); _alnDecide(w,f); return; }
+    var q=pts[e.pointerId]; if(!q) return; delete pts[e.pointerId]; if(Object.keys(pts).length){ st=info(); return; }
     if(!moved&&e.type==='pointerup'&&_aln) _alnPick(w,q.x,q.y); }
   el.addEventListener('pointerup',up); el.addEventListener('pointercancel',up);
   el.addEventListener('wheel',function(e){ e.preventDefault(); var q=loc(e), d=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?800:1); _alnMove(w,q.x,q.y,q.x,q.y,Math.pow(1.15,-Math.max(-800,Math.min(800,d))/100)); },{passive:false});
   document.body.appendChild(el); return P;
 }
+var _alnPen=false; // ペンの時は、計測と同じく拾う範囲を狭くする
+function _alnR(){ return (_alnPen?14:24)/scale; }
+function _alnWant(w){ var o=_aln[w==='main'?'dock':'main'].pick; return o&&_lnk.ori==='h'&&doc?(o.ang!=null?'S':'P'):null; }
+function _alnLook(w,sx,sy,pen){ // 窓wの画面位置(sx,sy)にある候補。もう片方と種類が違うものは出さない
+  var r=_aln[w].el.getBoundingClientRect(), v=_alnView(w), want=_alnWant(w); if(sx<0||sy<0||sx>r.width||sy>r.height) return null;
+  if(_lnk.slope){ var g=_slPoly(w), k=w==='main'?0:3, m=w==='main'?1:2, ys=g[k][1]+(g[m][1]-g[k][1])*sx/r.width; if(w==='main'?sy<ys:sy>ys) return null; }
+  _alnPen=!!pen; var q; try{ q=_alnFind((sx-v.tx)/scale,-(sy-v.ty)/scale,want); }finally{ _alnPen=false; }
+  return q&&want&&(q.ang!=null)!==(want==='S')?null:q;
+}
+function _alnLabel(q){ return !doc?'この位置':q.ang!=null?'梁に沿う線 '+(q.ang*180/Math.PI).toFixed(2)+'°':q.line?(_lnk.ori==='h'?(_lnk.slope?'直角の線':'縦の線'):'横の線'):'点'; }
 function _alnFind(x,y,want){ // 近くの基準を探す。戻り値 {c:合わせる座標,x,y,line,ang}。angがあれば「梁に沿う線」
   if(_lnk.ori==='h') return _alnFindH(x,y,want);
   if(!doc) return {c:y,x:x,y:y};
-  var R=24/scale, bs=null, bd=R, os=null, od=R;
+  var R=_alnR(), bs=null, bd=R, os=null, od=R;
   doc.sen.forEach(function(e){
     if(hiddenLayers.has(e.layer)) return;
     var d=distToSeg(x,y,e.x1,e.y1,e.x2,e.y2); if(!(d<R)) return;
@@ -8948,7 +8976,7 @@ function _alnPoint(x,y,os){ var p=snapAt(x,y);
 function _alnFindH(x,y,want){
   var sl=_lnk.slope, C=Math.cos(sl), S=Math.sin(sl), al=function(px,py){ return px*C+py*S; };
   if(!doc) return {c:al(x,y),x:x,y:y};
-  var R=24/scale, a=null, ad=R, v=null, vd=R, o=null, od=R; // a=梁に沿う線(水平から45度以内) v=仕切りに直角の線 o=その他
+  var R=_alnR(), a=null, ad=R, v=null, vd=R, o=null, od=R; // a=梁に沿う線(水平から45度以内) v=仕切りに直角の線 o=その他
   doc.sen.forEach(function(e){
     if(hiddenLayers.has(e.layer)) return;
     var d=distToSeg(x,y,e.x1,e.y1,e.x2,e.y2); if(!(d<R)) return;
@@ -8968,11 +8996,11 @@ function _alnFindH(x,y,want){
   if(!p&&want==='P'&&a) p=_alnPoint(x,y,a);
   return p?pt(p):(a?line():null);
 }
-function _alnPick(w,sx,sy){
-  var v=_alnView(w), ot=_aln[w==='main'?'dock':'main'].pick, want=ot&&_lnk.ori==='h'&&doc?(ot.ang!=null?'S':'P'):null, q=_alnFind((sx-v.tx)/scale,-(sy-v.ty)/scale,want);
+function _alnPick(w,sx,sy){ _alnDecide(w,_alnLook(w,sx,sy,false)); }
+function _alnDecide(w,q){
+  var want=_alnWant(w);
   function h0(q){ return _lnk.ori==='h'&&doc?(q.ang!=null?'梁に沿う線('+(q.ang*180/Math.PI).toFixed(2)+'°)を選びました。次は':(q.line?'直角の線を選びました。次は':'点を選びました。次は')):''; }
-  if(q&&ot&&_lnk.ori==='h'&&(q.ang!=null)!==(ot.ang!=null)) q=null; // 線どうし・点どうしで選んでもらう
-  if(!q){ showGuide(want==='S'?'もう片方で梁に沿う線を選んでいます。こちらも同じ傾きの線をタップしてください':want==='P'?'もう片方で点か直角の線を選んでいます。こちらも点か直角の線をタップしてください':'近くに線がありません。拡大して、線の上をタップしてください',0); return; }
+  if(!q){ showGuide(want==='S'?'もう片方で梁に沿う線を選んでいます。こちらも同じ傾きの線を選んでください':want==='P'?'もう片方で点か直角の線を選んでいます。こちらも点か直角の線を選んでください':'近くに線がありません。押したまま動かして、線の色が変わった所で離してください',0); return; }
   _aln[w].pick=q; scheduleOverlay();
   var a=_aln.main.pick, b=_aln.dock.pick;
   if(!a||!b){ _alnGuide(h0(q)); return; }
@@ -9015,10 +9043,19 @@ function _alnDraw(){
     _slClip(e,w);
     var g=e.getContext('2d'); g.setTransform(d,0,0,d,0,0); g.clearRect(0,0,r.width,r.height);
     g.strokeStyle='#ff7a00'; g.lineWidth=3; if(_lnk.slope){ g.lineWidth=6; g.beginPath(); _slPoly(w).forEach(function(p,i){ g[i?'lineTo':'moveTo'](p[0],p[1]); }); g.closePath(); g.stroke(); } else g.strokeRect(1.5,1.5,r.width-3,r.height-3); // 選択中と分かる枠
-    var q=P.pick; if(!q) return; var v=_alnView(w), X=function(x){return x*scale+v.tx;}, Y=function(y){return -y*scale+v.ty;};
+    var v=_alnView(w), X=function(x){return x*scale+v.tx;}, Y=function(y){return -y*scale+v.ty;};
+    function mark(q,col){ g.strokeStyle=col;
     g.lineWidth=1.5; g.setLineDash([8,6]); g.beginPath(); if(_lnk.slope||q.ang!=null){ var th=q.ang!=null?q.ang:_lnk.slope+Math.PI/2, K=5000; g.moveTo(X(q.x)-K*Math.cos(th),Y(q.y)+K*Math.sin(th)); g.lineTo(X(q.x)+K*Math.cos(th),Y(q.y)-K*Math.sin(th)); } else if(_lnk.ori==='h'){ g.moveTo(X(q.c),0); g.lineTo(X(q.c),r.height); } else { g.moveTo(0,Y(q.c)); g.lineTo(r.width,Y(q.c)); } g.stroke(); g.setLineDash([]);
     if(q.line){ g.lineWidth=5; g.globalAlpha=.75; g.beginPath(); g.moveTo(X(q.line.x1),Y(q.line.y1)); g.lineTo(X(q.line.x2),Y(q.line.y2)); g.stroke(); g.globalAlpha=1; }
     g.beginPath(); g.arc(X(q.x),Y(q.y),7,0,Math.PI*2); g.lineWidth=3; g.stroke();
+    }
+    if(P.pick&&!P.hover) mark(P.pick,'#ff7a00');
+    if(P.hover) mark(P.hover,'#00b4ff');
+    if(P.cur){ // 指で隠れないよう、狙っている位置に十字と、拾っているものの名前を出す
+      var cx=P.cur.x, cy=P.cur.y; g.strokeStyle='#00b4ff'; g.lineWidth=1.5; g.beginPath(); g.moveTo(cx-14,cy); g.lineTo(cx+14,cy); g.moveTo(cx,cy-14); g.lineTo(cx,cy+14); g.stroke();
+      var t=P.hover?_alnLabel(P.hover):'線を探しています'; g.font='bold 14px sans-serif'; var tw=g.measureText(t).width+14, bx=Math.max(4,Math.min(r.width-tw-4,cx+18)), by=cy-44; if(by<4) by=cy+22;
+      g.fillStyle=P.hover?'rgba(0,90,140,.92)':'rgba(60,60,60,.85)'; g.fillRect(bx,by,tw,24); g.fillStyle='#fff'; g.textBaseline='middle'; g.fillText(t,bx+7,by+12);
+    }
   });
 }
 // サブ窓ボタンを押した時、ボタンの下に出す選択肢(範囲ドラッグで今まで通りのサブ窓も作れる)
