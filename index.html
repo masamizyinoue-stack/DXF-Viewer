@@ -892,6 +892,9 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 .tb-tool-btn[data-key]::after,.tb-btn[data-key]::after{content:attr(data-key);position:absolute;top:-3px;right:-3px;min-width:12px;height:12px;line-height:12px;box-sizing:border-box;padding:0 2px;border-radius:3px;background:#2a3347;border:1px solid #4a5a75;color:#9fb3c8;font-size:9px;font-weight:700;font-family:Consolas,monospace;text-align:center;pointer-events:none}
 @media (pointer:coarse){#printBtn{display:none!important}#imageToolBtn72{display:none!important}} /* V3_107/V3_107 */
 
+/* V4_60: PCの全画面十字カーソル。背景の白黒どちらでも見えるよう、背景との差の色で描く */
+.xcur60{position:fixed;left:0;top:0;pointer-events:none;background:#8c8c8c;mix-blend-mode:difference;display:none}
+body.xcur-on #ov,body.xcur-on .sw-window canvas,body.xcur-on .lnk-window canvas,body.xcur-on .lnk-aln{cursor:none!important}
 /* V4_32: ガイドは図面に固定(拡大縮小・移動に追従)。ガイドの絵は#ov(重ね描き)に描き、ここは操作用の「持ち手」だけ。
    持ち手(上のバー・右下の角)以外は書込みを邪魔しない */
 #gpBar432,#gpCorner432{position:fixed;z-index:8;display:none}
@@ -1025,8 +1028,8 @@ body.settings-open #settingsPanel{transform:translateX(0)}
   <span class="tb-tool-label" id="bwToggleLabel">画面</span>
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 1 0 20z" fill="currentColor"/></svg>
 </button>
-  <button class="tb-btn" id="subWinBtn" title="サブ窓（範囲を拡大表示する独立ウィンドウ）。範囲選択中にもう一度押すと、サブ窓の配置の登録/呼出" style="border:2px solid #2ecc71"> <!-- V0_154: 画面ボタンの右に移動 / V1_54: 緑枠 -->
-  <span class="tb-tool-label">サブ窓</span>
+  <button class="tb-btn" id="subWinBtn" title="サブ窓・連動窓。範囲をドラッグするとサブ窓、下に出るボタンで連動窓（画面分割）。範囲選択中にもう一度押すと、サブ窓の配置の登録/呼出" style="border:2px solid #2ecc71"> <!-- V0_154: 画面ボタンの右に移動 / V1_54: 緑枠 -->
+  <span class="tb-tool-label" style="line-height:1.1;text-align:center;white-space:nowrap;letter-spacing:0">サブ窓<br>連動窓</span>
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><rect x="12" y="12" width="7" height="7" rx="1" fill="currentColor" fill-opacity="0.25"/></svg>
 </button>
   <!-- V1_234: 画面右に常時表示していた「全体」ボタンを、DXF/PDF表示中のみヘッダーに
@@ -1462,6 +1465,13 @@ body.settings-open #settingsPanel{transform:translateX(0)}
   <div class="sp-section"> <!-- V3_18/V3_37: DXF文字の字体(複数選択) -->
     <div class="sp-label">DXF文字の字体</div>
     <div id="dxfFontList" style="padding:4px 0"></div>
+  </div>
+  <div class="sp-section" id="xcurSec60" style="display:none"> <!-- V4_60: マウスを使った時だけ出す -->
+    <div class="sp-label">カーソル（マウス）</div>
+    <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:14px;color:var(--text);padding:4px 0">
+      <input type="checkbox" id="xcurChk60" style="width:18px;height:18px;accent-color:var(--accent);cursor:pointer">
+      <span>画面いっぱいの十字カーソル</span>
+    </label>
   </div>
   <div class="sp-section">
     <div class="sp-label">寸法文字サイズ</div>
@@ -1958,7 +1968,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="utils.js?v=257"></script>
 <script src="ui.js?v=258"></script>
 <script src="dialog.js?v=261"></script>
-<script src="storage.js?v=273"></script>
+<script src="storage.js?v=274"></script>
 <script src="history.js?v=2"></script>
 <!-- V2_57: 「ページを開いてすぐファイルを開くと遅い(特にネットワークが遅いホスティング先で顕著)」
      の対応。このNotoSansJP.js(約3MB、HD-PDF書出でのみ使用するフォントデータ)を他の全スクリプトより
@@ -1979,12 +1989,12 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="stroke-text.js?v=257"></script>
 <!-- V1_78: PC(マウス・キーボード)向けの追加機能。iPadのタッチ/Apple Pencil操作には
      影響しない「追加のみ」の実装（詳細はpc.js冒頭コメント参照） -->
-<script src="pc.js?v=279"></script>
+<script src="pc.js?v=280"></script>
 <!-- V1_01: 図面ごとの注記(strokes/dims)をSupabaseへ自動保存・自動復元するための追加 -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_57';
+const APP_VERSION = 'V4_60';
 
 // =========================================================
 // グローバル状態

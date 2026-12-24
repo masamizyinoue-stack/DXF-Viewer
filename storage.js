@@ -263,9 +263,10 @@ function doSave(){
     const sd=parseFloat(document.getElementById('scaleDenom').value)||1;
     const _insetSv162=(typeof currentFileIdx!=='undefined'&&currentFileIdx>=0&&openFiles[currentFileIdx])?(openFiles[currentFileIdx].insetState||null):null;
     // V4_19: 保存データ(SAVE_KEY)は、複数タブ用(MULTI_KEY)にも同じ書込みが入るため、MULTI_KEYを使える時は書込み(strokes/dims)を省いて保存し、保存領域の使用量を減らす
+    var _ly60=0; try{ var _lx60=window._lnkExtra52&&window._lnkExtra52(); if(_lx60) _ly60=_lx60.h; }catch(e){} // V4_60: 上下分割中はメイン画面が下へずれているので、分割前の位置に直して保存する(再起動時に図面が上へずれていた)
     var _saveObj419={
       wTs:(openFiles[currentFileIdx]||{})._wTs448||0, // V4_48
-      strokes,dims,savedViews,tx,ty,scale,fitScale,
+      strokes,dims,savedViews,tx,ty:ty+_ly60,scale,fitScale,
       bwMode,colorLightBg:(typeof colorLightBg!=='undefined'?colorLightBg:false),scaleDenom:sd,hiddenLayers:[...hiddenLayers], // V2_48: カラー(背景白)状態も保存
       currentTool,currentColor,currentLW,currentFileName,fileSize:currentFileSize,
       fileKey:(typeof _fileKey==='function'?_fileKey(currentFileName,currentFileSize):null),
@@ -312,7 +313,7 @@ function doSave(){
           strokes:_omit429?[]:(f.strokes||[]),dims:_omit429?[]:(f.dims||[]),wIdb:_omit429?_h429:undefined,wTs:f._wTs448||0,unread448:_unread448[_fk448]?1:undefined,
           savedViews:f.savedViews||[null,null,null,null,null],
           hiddenLayersArr:f.hiddenLayersArr||[],
-          tx:f.tx||0,ty:f.ty||0,scale:f.scale||1,fitScale:f.fitScale||1,
+          tx:f.tx||0,ty:(f.ty||0)+(_fi429===currentFileIdx?_ly60:0),scale:f.scale||1,fitScale:f.fitScale||1,
           fileSize:f.fileSize||0,scaleDenom:sd,
           isPDF:!!(f.pdfDoc||f.pdfImage),
           isExcel:!!f.excelWb, excelSheetIdx:f.excelSheetIdx||0, // V1_76

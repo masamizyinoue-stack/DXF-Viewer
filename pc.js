@@ -342,3 +342,40 @@
   })();
 
 })();
+
+// =========================================================
+// V4_60: PC(マウス)の全画面十字カーソル(実寸法師と同じ見た目)
+//   図面の上にマウスがある間だけ、縦横の線を画面いっぱいに出す。見た目だけで、線は操作を受け付けない(pointer-events:none)。
+//   ペン・指では出ない。設定でオフにできる(既定オン)
+// =========================================================
+(function(){
+  var KEY='dv_xcur60', on=true, V=null, H=null, raf=0, last=null;
+  try{ on=localStorage.getItem(KEY)!=='0'; }catch(e){}
+  function mk(){ if(V) return; V=document.createElement('div'); H=document.createElement('div'); V.className=H.className='xcur60'; V.style.width='1px'; H.style.height='1px'; document.body.appendChild(V); document.body.appendChild(H); }
+  function hide(){ last=null; if(V) V.style.display=H.style.display='none'; document.body.classList.remove('xcur-on'); }
+  function area(t){ // カーソルの下が図面なら、線を引く範囲を返す
+    if(!t||t.tagName!=='CANVAS') return null;
+    var sw=t.closest('.sw-window'); if(sw) return {r:t.getBoundingClientRect(),z:5002};
+    if(t.id!=='ov'&&!t.closest('.lnk-window')&&!t.classList.contains('lnk-aln')) return null;
+    var a=document.getElementById('stage').getBoundingClientRect(), L=document.getElementById('lnkWin52'), b=L?L.getBoundingClientRect():a; // 連動窓がある時は両方の窓を通す
+    return {r:{left:Math.min(a.left,b.left),top:Math.min(a.top,b.top),right:Math.max(a.right,b.right),bottom:Math.max(a.bottom,b.bottom)},z:42};
+  }
+  function draw(){
+    raf=0; if(!last||!on) return; var A=area(last.t); if(!A){ hide(); return; }
+    mk(); var r=A.r, x=Math.round(last.x), y=Math.round(last.y), v=V.style, h=H.style;
+    v.zIndex=h.zIndex=A.z; v.display=h.display='block';
+    v.height=(r.bottom-r.top)+'px'; v.transform='translate('+x+'px,'+r.top+'px)'; h.width=(r.right-r.left)+'px'; h.transform='translate('+r.left+'px,'+y+'px)';
+    document.body.classList.add('xcur-on');
+  }
+  document.addEventListener('pointermove',function(e){
+    if(e.pointerType!=='mouse'){ if(last) hide(); return; }
+    var s=document.getElementById('xcurSec60'); if(s&&s.style.display) s.style.display='';
+    if(!on) return;
+    var t=e.buttons?document.elementFromPoint(e.clientX,e.clientY):e.target; // ドラッグ中はtargetが掴んだ要素のままなので、実際に下にある要素で見る
+    if(!area(t)){ if(last) hide(); return; }
+    last={x:e.clientX,y:e.clientY,t:t}; if(!raf) raf=requestAnimationFrame(draw);
+  },{capture:true,passive:true});
+  document.addEventListener('pointerdown',function(e){ if(e.pointerType!=='mouse'&&last) hide(); },true);
+  document.documentElement.addEventListener('mouseleave',hide); window.addEventListener('blur',hide);
+  var c=document.getElementById('xcurChk60'); if(c){ c.checked=on; c.addEventListener('change',function(){ on=c.checked; try{ localStorage.setItem(KEY,on?'1':'0'); }catch(e){} if(!on) hide(); }); }
+})();
