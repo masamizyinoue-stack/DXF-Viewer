@@ -1118,9 +1118,12 @@ function fit(){
   // V0_74: CSS pixel基準に修正（dpr対応）、5%余白、非表示レイヤ除外済みBBox使用
   const bb=computeBBox();
   const dpr=window.devicePixelRatio||1;
-  const W=cv.width/dpr, H=cv.height/dpr; // CSS pixels
+  // V4_53: 連動窓で画面を分けている間は、2つの窓を合わせた画面に図面全体を収める(1枚の図面が境目で分かれた状態に戻す)
+  const _x52=(window._lnkExtra52&&cv===document.getElementById('cv'))?window._lnkExtra52():null;
+  const W=cv.width/dpr+(_x52?_x52.w:0), H=cv.height/dpr+(_x52?_x52.h:0); // CSS pixels
+  if(_x52) window._lnkFit52=true; // 連動窓を続きの位置に合わせる(描く直前に_lnkPre52が行う)
   const dw=bb.maxx-bb.minx,dh=bb.maxy-bb.miny;
-  if(dw<1e-10||dh<1e-10){scale=1;tx=W/2;ty=H/2;return;}
+  if(dw<1e-10||dh<1e-10){scale=1;tx=W/2;ty=H/2-(_x52?_x52.h:0);return;}
   // V1_172: 「画面の『全体』表示でも四隅のトリムマーク(隅の記号)がギリギリ見える
   // くらいまで余白を減らしたい」との要望により、5%→0.5%に縮小(V1_171のHD-PDF書出と
   // 同水準)。画面表示は印刷と違いプリンタの印字不可領域を気にする必要が無いため、
@@ -1129,11 +1132,9 @@ function fit(){
   const s=Math.min(W*(1-2*margin)/dw,H*(1-2*margin)/dh);
   scale=s;
   fitScale=s; // V0_83: 全体表示時のscaleを保存
-  // V4_52: fitScaleは線の太さ・文字の大きさの基準なので、連動窓で画面を分けている間も、分けていない時の画面の大きさで求める
-  var _x52=window._lnkExtra52?window._lnkExtra52():null;
-  if(_x52) fitScale=Math.min((W+_x52.w)*(1-2*margin)/dw,(H+_x52.h)*(1-2*margin)/dh);
   tx=W/2-((bb.minx+bb.maxx)/2)*s;
   ty=H/2+((bb.miny+bb.maxy)/2)*s;
+  if(_x52) ty-=_x52.h; // 上下分割のメイン画面は、連動窓の分だけ下から始まる
 }
 
 // =========================================================

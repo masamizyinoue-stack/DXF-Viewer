@@ -1954,7 +1954,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <!-- V0_148.1: 全ローカルJSに ?v= を付与（バージョンアップ時にSafari/PWAが旧JSキャッシュを使い
      新HTMLと混在して計測不能等が起きるバグの修正。以後のバージョンアップでは必ずv=も更新すること） -->
 <script src="layer.js?v=257"></script>
-<script src="viewer.js?v=265"></script>
+<script src="viewer.js?v=266"></script>
 <script src="utils.js?v=257"></script>
 <script src="ui.js?v=258"></script>
 <script src="dialog.js?v=261"></script>
@@ -1984,7 +1984,7 @@ body.settings-open #settingsPanel{transform:translateX(0)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_52';
+const APP_VERSION = 'V4_53';
 
 // =========================================================
 // グローバル状態
@@ -8727,9 +8727,14 @@ function _lnkSetSize(size){ // 境目を動かしても、図面は画面上で�
   if(_lnk.ori==='h') ty-=d; else _lnk.sw.tx+=d;
   _lnkPlace(); _lnkSnap(); scheduleDraw();
 }
-function _lnkInitView(){ // 連動窓の最初の表示。前に見ていた所があればそこ、無ければメイン画面の続き
+function _lnkInitView(cont){ // 連動窓の最初の表示。前に見ていた所があればそこ、無ければメイン画面の続き
   var s=_lnk.sw,h=_lnk.ori==='h',m=(_lnkMem[_lnk.key]||{})[_lnk.ori],r=stage.getBoundingClientRect();
   s.scale=scale;
+  if(m!=null){ // V4_53: 覚えていた所が図面の外(何も無い所)になる時は使わない
+    try{ var b=computeBBox(), hf=(h?s.H:s.W)/2/scale, pd=hf*0.3;
+      if(h?(m+hf<b.miny+pd||m-hf>b.maxy-pd):(m+hf<b.minx+pd||m-hf>b.maxx-pd)) m=null; }catch(e){}
+  }
+  if(cont) m=null;
   if(h){ s.tx=tx; s.ty=(m==null)?ty+_lnk.size:s.H/2+m*scale; }
   else { s.ty=ty; s.tx=(m==null)?tx-r.width-_LBAR:s.W/2-m*scale; }
   s._full52=true; _lnkSnap();
@@ -8744,6 +8749,7 @@ window._lnkPre52=function(full){ // 描く直前に毎回呼ばれる。動い�
   if(!_lnk) return;
   if(!openFiles.length||(!doc&&!pdfImage)||excelWb){ _lnkClose(); return; }
   var L=_lnk,s=L.sw,a=L.last,h=L.ori==='h',k=_lnkKey(),f;
+  if(window._lnkFit52){ window._lnkFit52=false; L.key=k; _lnkInitView(true); (_lnkMem[k]=_lnkMem[k]||{})[L.ori]=null; return; } // V4_53: 「全体」→ 1枚の図面が分かれた状態へ
   if(k!==L.key){ L.key=k; _lnkInitView(); return; } // 別のファイルに切り替わった
   if(tx!==a.mx||ty!==a.my||scale!==a.ms){
     f=scale/a.ms; s.scale=scale;
@@ -8771,7 +8777,7 @@ function _lnkClose(){
 window._lnkClose52=_lnkClose;
 function _lnkOpen(ori){
   if((!doc&&!pdfImage)||excelWb){ showGuide('図面がありません',1500); return; }
-  _lnkClose();
+  _lnkClose(); window._lnkFit52=false;
   var h=ori==='h', r=stage.getBoundingClientRect(), tot=h?r.height:r.width;
   if(tot<260){ showGuide('画面が狭いため分割できません',2000); return; }
   var ratio=0.5; try{ var q=parseFloat(localStorage.getItem('dv_lnkRatio52_'+ori)); if(q>0.1&&q<0.9) ratio=q; }catch(e){}
