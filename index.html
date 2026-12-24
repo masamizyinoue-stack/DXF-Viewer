@@ -1964,7 +1964,7 @@ body.xcur-on #ov,body.xcur-on .sw-window canvas,body.xcur-on .lnk-window canvas,
 <!-- V0_148.1: 全ローカルJSに ?v= を付与（バージョンアップ時にSafari/PWAが旧JSキャッシュを使い
      新HTMLと混在して計測不能等が起きるバグの修正。以後のバージョンアップでは必ずv=も更新すること） -->
 <script src="layer.js?v=257"></script>
-<script src="viewer.js?v=266"></script>
+<script src="viewer.js?v=267"></script>
 <script src="utils.js?v=257"></script>
 <script src="ui.js?v=258"></script>
 <script src="dialog.js?v=261"></script>
@@ -1982,7 +1982,7 @@ body.xcur-on #ov,body.xcur-on .sw-window canvas,body.xcur-on .lnk-window canvas,
      初回書出時に読み込まれるため変更なし(exportPdfMergedHybrid190側は元々_loadJPFont()を
      呼んでいなかったため、こちらもV2_57で呼ぶよう修正済み。export.js側のコメント参照) -->
 <script src="export.js?v=270"></script>
-<script src="tool.js?v=284"></script>
+<script src="tool.js?v=285"></script>
 <script src="verify.js?v=257"></script>
 <!-- V1_195: SHXストローク文字認識(独立モジュール)。参照グリフデータ→認識エンジンの順で読む -->
 <script src="shxGlyphs.js?v=257"></script>
@@ -1994,7 +1994,7 @@ body.xcur-on #ov,body.xcur-on .sw-window canvas,body.xcur-on .lnk-window canvas,
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_60';
+const APP_VERSION = 'V4_61';
 
 // =========================================================
 // グローバル状態
@@ -7868,6 +7868,14 @@ window._swScreenPos=function(sw,wx,wy){
   return [wx*sw.scale+sw.tx, -wy*sw.scale+sw.ty];
 };
 
+// V4_61: サブ窓/連動窓swの座標系でfnを実行する(文字の編集・選択用)。表示位置は変えない前提で、終わったら必ずメイン画面の値へ戻す。
+//   swが無い/閉じている時は、そのままメイン画面で実行する。この中で保存(doSave)を呼ばないこと(窓の表示位置が図面の位置として保存されるため)
+window._swRunIn61=function(sw,fn){
+  if(!sw||subWindows.indexOf(sw)<0) return fn();
+  var a=window.cv,b=window.ctx,c=window.ov,d=window.octx,x=tx,y=ty,s=scale;
+  try{ window.cv=sw.cvEl; window.ctx=sw.ctxEl; window.ov=sw.ovEl; window.octx=sw.octxEl; tx=sw.tx; ty=sw.ty; scale=sw.scale; return fn(); }
+  finally{ window.cv=a; window.ctx=b; window.ov=c; window.octx=d; tx=x; ty=y; scale=s; }
+};
 function _swComputeScale(rectWorld,W,H){
   var eW=rectWorld.x2-rectWorld.x1, eH=rectWorld.y2-rectWorld.y1;
   var pad=0.06;

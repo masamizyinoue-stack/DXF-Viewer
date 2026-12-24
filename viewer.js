@@ -1107,7 +1107,11 @@ function _textFitRef(pw,ph){
       if(_pb.ww>0&&_pb.wh>0){ pw=_pb.ww; ph=_pb.wh; }
     }
     if(pw>0&&ph>0&&typeof cv!=='undefined'&&cv&&cv.width>0){
-      var dpr=window.devicePixelRatio||1, W=cv.width/dpr, H=cv.height/dpr, m=0.005;
+      // V4_61: サブ窓・連動窓の中や、連動窓で画面を分けている間も、分けていないメイン画面の大きさを基準にする
+      //   (窓の大きさを基準にすると、PDFの書込み文字が窓ごとに違う大きさになり、HD-PDF書出の文字も変わってしまう)
+      var _c=cv, _mc=document.getElementById('cv'), _ex=null;
+      if(_mc&&(_c===_mc||(_c.closest&&_c.closest('.sw-window,.lnk-window')))){ _c=_mc; _ex=window._lnkExtra52?window._lnkExtra52():null; }
+      var dpr=window.devicePixelRatio||1, W=_c.width/dpr+(_ex?_ex.w:0), H=_c.height/dpr+(_ex?_ex.h:0), m=0.005;
       var s=Math.min(W*(1-2*m)/pw,H*(1-2*m)/ph);
       if(isFinite(s)&&s>0) return s;
     }

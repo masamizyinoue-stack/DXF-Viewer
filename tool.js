@@ -1734,6 +1734,7 @@ function _ldRebuild105(ts){
     var p=_ldBuildPts105(ts,ts.lx,ts.ly); if(p) a.pts=p; return;
   }
 }
+function _runInSw61(sw,fn){ return (sw&&typeof window._swRunIn61==='function')?window._swRunIn61(sw,fn):fn(); } // V4_61
 function _openTextInputAt(wx,wy,sx,sy){
   if(_textInputActive) return; // 二重に開かない
   // V3_32: スタンプ選択中は入力欄を開かず、その文字をタップ位置へ直接配置する
@@ -1818,11 +1819,11 @@ function _openTextInputAt(wx,wy,sx,sy){
     _closeTextInput();
     if(_es109){ // V3_109: 既存の文字の編集(新規追加はしない)
       if(t&&t.trim()&&t!==_es109.text){
-        snapshot(); _es109.text=t; if(_es109.ldId) _ldRebuild105(_es109);
+        snapshot(); _es109.text=t; if(_es109.ldId) _runInSw61(_sw102,function(){ _ldRebuild105(_es109); });
         if(typeof openFiles!=='undefined'&&currentFileIdx>=0&&openFiles[currentFileIdx]){ openFiles[currentFileIdx].strokes=strokes; }
         scheduleOverlay(); doSave();
       }
-      try{ if(lassoState.selected&&lassoState.selected.indexOf(_es109)>=0){ lassoState.range=_textBBox103(_es109); _lassoRecomputeBBox(); _lassoShowActionBar(); } }catch(_e109){}
+      try{ if(lassoState.selected&&lassoState.selected.indexOf(_es109)>=0) _runInSw61(_sw102,function(){ lassoState.range=_textBBox103(_es109); _lassoRecomputeBBox(); _lassoShowActionBar(); }); }catch(_e109){}
       return;
     }
     if(t&&t.trim()){
@@ -1853,7 +1854,8 @@ function _openTextInputAt(wx,wy,sx,sy){
       // Escapeや、他のボタンを押して入力枠のフォーカスが外れた場合(blur)は、
       // 押されたボタンの操作を優先するため、ツールは切り替えない。
       // サブ窓・別ウィンドウ内での入力は従来どおり(自動選択しない)
-      if(_fromEnter102===true&&!_sw102&&!_pip102){
+      // V4_61: サブ窓・連動窓の中でも自動選択する(別ウィンドウだけは従来どおり)
+      if(_fromEnter102===true&&!_pip102){
         try{
           var _ns102=_arrow104?strokes[strokes.length-2]:strokes[strokes.length-1];
           var _lb102=document.querySelector('.tool-btn[data-tool="lasso"]');
@@ -1862,9 +1864,7 @@ function _openTextInputAt(wx,wy,sx,sy){
             _backToText110=true; // V3_110
             _lassoClearSelection();
             lassoState.selected=[_ns102];
-            lassoState.range=_textBBox103(_ns102);
-            _lassoRecomputeBBox();
-            _lassoShowActionBar();
+            _runInSw61(_sw102,function(){ lassoState.range=_textBBox103(_ns102); _lassoRecomputeBBox(); _lassoShowActionBar(); });
             showGuide('文字をドラッグして移動できます(他の場所をタップで終了)',2800);
             scheduleOverlay();
           }
@@ -2298,7 +2298,7 @@ function _syncLassoActionBar90(){
   if(!bar) return;
   if(bar.style.display==='none'||bar.style.display==='') return;
   if(!lassoState.selected||lassoState.selected.length===0||!lassoState.bbox){ bar.style.display='none';return; }
-  var _eb109=document.getElementById('lassoEditBtn109'); if(_eb109){ var _sel109=lassoState.selected; _eb109.style.display=(_sel109&&_sel109.length===1&&_sel109[0].isText&&!_lassoActionBarSubWin90&&!_textInputActive)?'':'none'; }
+  var _eb109=document.getElementById('lassoEditBtn109'); if(_eb109){ var _sel109=lassoState.selected; _eb109.style.display=(_sel109&&_sel109.length===1&&_sel109[0].isText&&!(_lassoActionBarSubWin90&&_lassoActionBarSubWin90.inPip78)&&!_textInputActive)?'':'none'; }
   var r,topLeft,topRight;
   var b=lassoState.bbox;
   // V3_02: サブ窓内で選択された場合は、そのサブ窓自身の座標系で追従させる。
@@ -2327,13 +2327,13 @@ function _syncLassoActionBar90(){
     if(e&&e.stopPropagation)e.stopPropagation();
     var s=lassoState.selected&&lassoState.selected.length===1?lassoState.selected[0]:null;
     if(!s||!s.isText||_textInputActive) return;
-    var p=w2s(s.x,s.y), r=ov.getBoundingClientRect();
+    var _sw61=_lassoActionBarSubWin90; if(_sw61&&_sw61.inPip78) return; // V4_61: 選択した窓(サブ窓/連動窓)の中で入力欄を開く
     _lassoHideActionBar();
     _editStroke109=s;
     var _st109=(typeof _activeStamp!=='undefined')?_activeStamp:null; if(_st109) _activeStamp=null; // スタンプ選択中でも編集欄を開く
-    _openTextInputAt(s.x,s.y,p[0],p[1]);
+    _runInSw61(_sw61,function(){ var p=w2s(s.x,s.y); _openTextInputAt(s.x,s.y,p[0],p[1]); });
     if(_st109) _activeStamp=_st109;
-    if(!_textInputActive){ _editStroke109=null; _lassoShowActionBar(); return; }
+    if(!_textInputActive){ _editStroke109=null; _runInSw61(_sw61,_lassoShowActionBar); return; }
     try{ var inp=_textBoxEls79()[1]; setTimeout(function(){ try{ inp.select(); inp.style.height='auto'; inp.style.height=inp.scrollHeight+'px'; }catch(_e){} },30); }catch(_e){}
   });
 })();
