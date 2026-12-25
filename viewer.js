@@ -1150,11 +1150,19 @@ function scheduleAnnotation(){needAnnotation=true;if(!rafId)rafId=requestAnimati
 function rafLoop(){
   rafId=null;
   if(typeof window._lnkPre52==='function') window._lnkPre52(needDraw); // V4_52: 連動窓とメイン画面の位置・拡縮を、描く前に揃える
+  if(typeof window._lnkFast62==='function'&&window._lnkFast62()){ // V4_62: 連動窓を動かしている間は、描いてある絵をずらして表示する(戻り値trueなら、このコマは描画済み)
+    needDraw=needAnnotation=needOverlay=false;
+    if(typeof _syncTextInputBoxPosition88==='function') _syncTextInputBoxPosition88();
+    if(typeof _syncLassoActionBar90==='function') _syncLassoActionBar90();
+    return;
+  }
+  var _full62=needDraw;
   if(needDraw){draw();needDraw=false;}
   if(needAnnotation&&typeof drawAnnotation==='function'){drawAnnotation();needAnnotation=false;}
   if(needOverlay){drawOverlay();needOverlay=false;}
   // V0_150: サブ窓 - メイン表示が更新されるたびにサブ窓も自動的に再描画（双方向リアルタイム同期）
   if(typeof window._renderAllSubWindows==='function') window._renderAllSubWindows();
+  if(_full62&&typeof window._lnkDrawn62==='function') window._lnkDrawn62();
   // V2_88: 文字入力ボックスが開いている間、パン・ズームで再描画されるたびに
   // 画面上の位置・文字サイズを追従させる(tool.js)
   if(typeof _syncTextInputBoxPosition88==='function') _syncTextInputBoxPosition88();

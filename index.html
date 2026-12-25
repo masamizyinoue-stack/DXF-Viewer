@@ -1964,7 +1964,7 @@ body.xcur-on #ov,body.xcur-on .sw-window canvas,body.xcur-on .lnk-window canvas,
 <!-- V0_148.1: 全ローカルJSに ?v= を付与（バージョンアップ時にSafari/PWAが旧JSキャッシュを使い
      新HTMLと混在して計測不能等が起きるバグの修正。以後のバージョンアップでは必ずv=も更新すること） -->
 <script src="layer.js?v=257"></script>
-<script src="viewer.js?v=267"></script>
+<script src="viewer.js?v=268"></script>
 <script src="utils.js?v=257"></script>
 <script src="ui.js?v=258"></script>
 <script src="dialog.js?v=261"></script>
@@ -1989,12 +1989,12 @@ body.xcur-on #ov,body.xcur-on .sw-window canvas,body.xcur-on .lnk-window canvas,
 <script src="stroke-text.js?v=257"></script>
 <!-- V1_78: PC(マウス・キーボード)向けの追加機能。iPadのタッチ/Apple Pencil操作には
      影響しない「追加のみ」の実装（詳細はpc.js冒頭コメント参照） -->
-<script src="pc.js?v=280"></script>
+<script src="pc.js?v=281"></script>
 <!-- V1_01: 図面ごとの注記(strokes/dims)をSupabaseへ自動保存・自動復元するための追加 -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_61';
+const APP_VERSION = 'V4_62';
 
 // =========================================================
 // グローバル状態
@@ -8694,7 +8694,7 @@ function _swRenderOne(sw,light){ // V4_52: light=図面本体は描き直さず�
     window.ov=sw.ovEl; window.octx=sw.octxEl;
     tx=sw.tx; ty=sw.ty; scale=sw.scale;
     if(!light&&typeof draw==='function') draw();
-    if(typeof drawAnnotation==='function') drawAnnotation(sw.acCtxEl);
+    if(light!==2&&typeof drawAnnotation==='function') drawAnnotation(sw.acCtxEl); // V4_62: light=2は重ね描きだけ
     if(typeof drawOverlay==='function') drawOverlay();
   }catch(e){
     console.warn('[SubWindow] render failed',e);
@@ -8840,8 +8840,54 @@ function _lnkPre2(full){
   _lnkSnap();
   var m=_lnkMem[k]=_lnkMem[k]||{}; m[L.ori]=h?(s.ty-s.H/2)/s.scale:(s.W/2-s.tx)/s.scale;
 }
+// ---------- V4_62: 連動窓を動かしている間の表示を滑らかにする ----------
+//   従来は1コマごとに、2つの窓の図面と書込みを全部描き直していたため、書込みの多い図面で動きが飛び飛びになっていた。
+//   指・ホイール・中央ボタンで動かしている間だけ、描いてある絵(図面・書込みのcanvas)をCSSのtransformでずらし・拡縮して見せ、
+//   時々1つの窓ずつ描き直す。止まれば必ず両方を正確に描き直す。変えるのは絵の見せ方だけで、座標(tx/ty/scale)や入力の計算には触れない
+//   (入力の位置を決めるov/ovElにはtransformを掛けない)
+var _fst={on:false,prev:null,main:null,dock:null,gap:{main:120,dock:120},meas:null,t:0};
+function _fstEls(w){ return w==='main'?[cv,ac]:[_lnk.sw.cvEl,_lnk.sw.acEl]; }
+function _fstXf(w,s){ _fstEls(w).forEach(function(e){ e.style.transformOrigin='0 0'; e.style.transform=s; }); }
+function _fstCur(){ var s=_lnk.sw; return {main:[tx,ty,scale,cv.width,cv.height],dock:[s.tx,s.ty,s.scale,s.cvEl.width,s.cvEl.height]}; }
+function _fstSame(a,b){ return !!a&&!!b&&a.every(function(v,i){return v===b[i];}); }
+function _fstBg(on){ var c=on?(((bwMode||colorLightBg)&&!pdfImage)?'#ffffff':'#1e2430'):''; stage.style.background=c; _lnk.sw.cvEl.parentNode.style.background=c; }
+function _fstOff(){ clearTimeout(_fst.t); _fst.meas=null; if(_fst.on){ _fst.on=false; _fstXf('main',''); _fstXf('dock',''); _fstBg(false); } }
+function _fstGesture(){ // 画面を動かす操作の最中か
+  return _interacting||(typeof pinchDist!=='undefined'&&pinchDist!==null)||(typeof panning!=='undefined'&&panning&&mouseDown)||performance.now()-(window._lnkGest62||-1e9)<200;
+}
+function _fstExact(w){ // 1つの窓だけ正確に描き直す
+  var i=_interacting; _interacting=false; // 文字も描く(絵をずらして見せるので、文字が消えないようにする)
+  try{ if(w==='main'){ draw(); drawAnnotation(); drawOverlay(); } else { _swRenderOne(_lnk.sw); _lnk.sw._full52=false; } }finally{ _interacting=i; }
+  _fstXf(w,'');
+}
+window._lnkFast62=function(){
+  if(!_lnk) return false;
+  var now=performance.now(), c=_fstCur(), pv=_fst.prev; _fst.prev=c;
+  if(_fst.meas){ _fst.gap[_fst.meas.w]=Math.max(100,Math.min(700,(now-_fst.meas.t)*5)); _fst.meas=null; } // 描き直しに掛かった時間から、次に描き直すまでの間隔を決める
+  var moved=pv&&(!_fstSame(c.main,pv.main)||!_fstSame(c.dock,pv.dock));
+  if(!needDraw||!moved||!_fst.main||!_fst.dock||!_fstGesture()){
+    if(_fst.on){ _fstOff(); needDraw=needAnnotation=needOverlay=true; _lnk.sw._full52=true; } // 止まった → 両方を正確に描く
+    return false;
+  }
+  if(!_fst.on){ _fst.on=true; _fst.at={main:now,dock:now}; _fstBg(true); }
+  var force=[], due=null, late=0;
+  ['main','dock'].forEach(function(w){
+    var a=_fst[w], b=c[w], k=b[2]/a[2], X=b[0]-a[0]*k, Y=b[1]-a[1]*k, d=window.devicePixelRatio||1, W=b[3]/d, H=b[4]/d;
+    if(a[3]!==b[3]||a[4]!==b[4]||k<0.5||k>2||X>W*0.4||Y>H*0.4||X+W*k<W*0.6||Y+H*k<H*0.6){ force.push(w); return; } // 大きく動いた時は、空白が目立つ前に描き直す
+    _fst['x'+w]='matrix('+k+',0,0,'+k+','+X+','+Y+')';
+    var over=now-_fst.at[w]-_fst.gap[w]; if(!_fstSame(a,b)&&over>0&&(!due||over>late)){ due=w; late=over; }
+  });
+  var ex=force.length?force:(due?[due]:[]);
+  ['main','dock'].forEach(function(w){
+    if(ex.indexOf(w)>=0){ _fstExact(w); _fst[w]=c[w]; _fst.at[w]=now; if(ex.length===1) _fst.meas={w:w,t:now}; }
+    else { _fstXf(w,_fst['x'+w]); if(w==='main') drawOverlay(); else _swRenderOne(_lnk.sw,2); }
+  });
+  clearTimeout(_fst.t); _fst.t=setTimeout(function(){ scheduleDraw(); },110); // 手が止まったら正確に描く
+  return true;
+};
+window._lnkDrawn62=function(){ if(!_lnk) return; var c=_fstCur(); _fst.main=c.main; _fst.dock=c.dock; };
 function _lnkClose(){
-  if(!_lnk) return; _alnEnd(); var L=_lnk,s=L.sw; _lnk=null;
+  if(!_lnk) return; _alnEnd(); _fstOff(); _fst.main=_fst.dock=_fst.prev=null; var L=_lnk,s=L.sw; _lnk=null;
   var i=subWindows.indexOf(s); if(i>=0) subWindows.splice(i,1); window.subWindows=undefined;
   if(typeof window._closeTextInputIfOwnedBySw92==='function') window._closeTextInputIfOwnedBySw92(s);
   if(typeof window._lassoHideActionBarIfOwnedBySw90==='function') window._lassoHideActionBarIfOwnedBySw90(s);
@@ -8924,7 +8970,7 @@ function _alnView(w){ return w==='main'?{tx:tx,ty:ty}:{tx:_lnk.sw.tx,ty:_lnk.sw.
 function _alnMove(w,x,y,nx,ny,f){ // 画面上の点(x,y)が(nx,ny)へ来るように動かし、f倍にする
   var v=_alnView(w), X=nx-(x-v.tx)*f, Y=ny-(y-v.ty)*f;
   if(w==='main'){ tx=X; ty=Y; scale*=f; } else { var s=_lnk.sw; s.tx=X; s.ty=Y; s.scale*=f; }
-  scheduleDraw();
+  window._lnkGest62=performance.now(); scheduleDraw();
 }
 function _alnPane(w){
   var el=document.createElement('canvas'), P={el:el,pick:null,hover:null,cur:null}, pts={}, moved=false, st=null;

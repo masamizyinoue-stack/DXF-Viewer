@@ -299,6 +299,7 @@
 
   document.addEventListener('mousemove', function(e){
     if(!_pcMidPanning) return;
+    window._lnkGest62=performance.now(); // V4_62
     if(_pcMidSubWin){
       var sw = _pcMidSubWin;
       // サブ窓が既に閉じられていたら安全に中断する(異常系対策)
