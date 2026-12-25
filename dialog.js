@@ -927,6 +927,8 @@ function _showOpenFilesListMenu(anchorEl){
       closeMenu();
       if(typeof exportHybridPDFBatch183!=='function') return;
       exportHybridPDFBatch183(idxs,mode).then(function(res){
+        if(res.cancelled){ showGuide(_CANCEL465,4000); return; }
+        if(!res.count) return; // 出せなかった理由は表示済み。「完了: 0件」で上書きしない
         if(typeof showGuide==='function'){
           showGuide('HD-PDF書出完了: '+res.count+'件'+(mode==='merged'?'を1つのPDFにまとめました':'')+(res.skipped>0?(' (データなし等で'+res.skipped+'件スキップ)'):''),3000);
         }
@@ -941,6 +943,8 @@ function _showOpenFilesListMenu(anchorEl){
     closeMenu();
     if(typeof exportDxfviewManualBatch183!=='function') return;
     exportDxfviewManualBatch183(idxs).then(function(res){
+      if(res.cancelled){ showGuide(_CANCEL465,4000); return; }
+      if(!res.count) return;
       if(typeof showGuide==='function'){
         showGuide('バックアップ完了: '+res.count+'件'+(res.skipped>0?(' (データなし等で'+res.skipped+'件スキップ)'):''),3000);
       }

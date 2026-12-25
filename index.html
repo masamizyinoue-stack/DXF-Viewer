@@ -1528,8 +1528,8 @@ body.xcur-on #ov,body.xcur-on .sw-window canvas,body.xcur-on .lnk-window canvas,
          1つまたは複数選択し、書込み履歴をまとめて復元する。同じファイルのデータが
          複数のZIP・現在端末のデータ間で重複していた場合は保存日時が新しい方だけ残す
          ため、古い内容で誤って上書きされることはない -->
-    <button id="allDvRestoreBtn232" class="sp-action-btn" style="margin-top:8px" title="『全バックアップ』『複数選択でのまとめてバックアップ』いずれのZIPも1つまたは複数選択して復元できます。元図面が複数同梱されている場合は、開く図面を一覧から選べます。同じファイルのデータが複数ある場合は保存日時が新しい方を残すため、現在のデータより古い内容で上書きされることはありません">全バックアップ復元</button>
-    <div style="font-size:11px;color:#666;margin-top:6px;line-height:1.5">複数の『全バックアップ』ZIP(例:1年前と今日)をまとめて選択できます。同じファイルの書込みが複数見つかった場合は、保存日時が新しい方だけを残します</div>
+    <button id="allDvRestoreBtn232" class="sp-action-btn" style="margin-top:8px" title="『全バックアップ』『複数選択でのまとめてバックアップ』いずれのZIPも1つまたは複数選択して復元できます。元図面が複数同梱されている場合は、開く図面を一覧から選べます。今の端末と内容が違う図面は、どちらの書込みを残すかを選べます">全バックアップ復元</button>
+    <div style="font-size:11px;color:#666;margin-top:6px;line-height:1.5">複数の『全バックアップ』ZIP(例:1年前と今日)をまとめて選択できます。今の端末と内容が違う図面は、どちらを残すかを選べます</div>
   </div>
   <div class="sp-section"> <!-- V1_03: クラウド保存状況（Supabaseの保存件数・使用サイズ） -->
     <div class="sp-label">クラウド保存状況（Supabase）</div>
@@ -1964,10 +1964,10 @@ body.xcur-on #ov,body.xcur-on .sw-window canvas,body.xcur-on .lnk-window canvas,
 <!-- V0_148.1: 全ローカルJSに ?v= を付与（バージョンアップ時にSafari/PWAが旧JSキャッシュを使い
      新HTMLと混在して計測不能等が起きるバグの修正。以後のバージョンアップでは必ずv=も更新すること） -->
 <script src="layer.js?v=257"></script>
-<script src="viewer.js?v=268"></script>
+<script src="viewer.js?v=269"></script>
 <script src="utils.js?v=257"></script>
-<script src="ui.js?v=258"></script>
-<script src="dialog.js?v=261"></script>
+<script src="ui.js?v=259"></script>
+<script src="dialog.js?v=262"></script>
 <script src="storage.js?v=274"></script>
 <script src="history.js?v=2"></script>
 <!-- V2_57: 「ページを開いてすぐファイルを開くと遅い(特にネットワークが遅いホスティング先で顕著)」
@@ -1981,7 +1981,7 @@ body.xcur-on #ov,body.xcur-on .sw-window canvas,body.xcur-on .lnk-window canvas,
      ここでの先読みは不要と判断し削除した。HD-PDF書出機能自体は_loadJPFont()により
      初回書出時に読み込まれるため変更なし(exportPdfMergedHybrid190側は元々_loadJPFont()を
      呼んでいなかったため、こちらもV2_57で呼ぶよう修正済み。export.js側のコメント参照) -->
-<script src="export.js?v=270"></script>
+<script src="export.js?v=272"></script>
 <script src="tool.js?v=285"></script>
 <script src="verify.js?v=257"></script>
 <!-- V1_195: SHXストローク文字認識(独立モジュール)。参照グリフデータ→認識エンジンの順で読む -->
@@ -1994,7 +1994,7 @@ body.xcur-on #ov,body.xcur-on .sw-window canvas,body.xcur-on .lnk-window canvas,
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-sync.js?v=257"></script>
 <script>
-const APP_VERSION = 'V4_62';
+const APP_VERSION = 'V4_66';
 
 // =========================================================
 // グローバル状態
@@ -4946,17 +4946,23 @@ async function _vbmRestore(i){
 }
 document.querySelectorAll('.vbm').forEach(btn=>{
   const i=parseInt(btn.dataset.vi);
-  let _pressTimer=null,_longFired=false;
-  btn.addEventListener('pointerdown',()=>{
+  let _pressTimer=null,_longFired=false,_ptr63='',_eat63=false;
+  // V4_63: PCでは右クリックで上書き/リセットのメニューを開く。長押しでも開くが、従来はボタンを離した時のクリックが
+  //        「メニューの外をクリックした」と扱われ、すぐ閉じていた。右クリックで記憶位置へ飛んでしまうのも防ぐ
+  btn.addEventListener('pointerdown',(e)=>{
+    _ptr63=e.pointerType; _eat63=false;
+    if(e.button!==0) return;
     _longFired=false;
     _pressTimer=setTimeout(()=>{
-      _longFired=true;_pressTimer=null;
+      _longFired=true;_pressTimer=null;_eat63=true;
       // 長押し: 保存済みスロットのみメニュー(上書き保存/リセット)を開く。
       // 空きスロットの長押しは何もしない(タップで保存の案内のみ)
       if(savedViews[i]) _showMemMenu(i,btn);
     },500);
   });
-  btn.addEventListener('pointerup',()=>{
+  btn.addEventListener('click',e=>{ if(_eat63){ _eat63=false; e.stopPropagation(); } }); // 長押し後に離した時のクリック
+  btn.addEventListener('pointerup',(e)=>{
+    if(e.button!==0) return;
     if(_pressTimer){clearTimeout(_pressTimer);_pressTimer=null;}
     if(_longFired){_longFired=false;return;}
     if(!savedViews[i]){
@@ -4975,8 +4981,15 @@ document.querySelectorAll('.vbm').forEach(btn=>{
   });
   btn.addEventListener('pointercancel',()=>{if(_pressTimer){clearTimeout(_pressTimer);_pressTimer=null;}_longFired=false;});
   btn.addEventListener('pointerleave',()=>{if(_pressTimer){clearTimeout(_pressTimer);_pressTimer=null;}});
-  btn.addEventListener('contextmenu',e=>e.preventDefault());
+  btn.addEventListener('contextmenu',e=>{
+    e.preventDefault(); if(_ptr63!=='mouse') return; // 指の長押しは上のタイマーで開く
+    e.stopPropagation();
+    if(_pressTimer){clearTimeout(_pressTimer);_pressTimer=null;}
+    const o=document.getElementById('_memMenu'); if(o) o.remove();
+    if(savedViews[i]) _showMemMenu(i,btn); else showGuide('記憶'+(i+1)+'は空です(クリックで今の画面を保存)',1800);
+  });
 });
+document.addEventListener('keydown',e=>{ const o=e.key==='Escape'&&document.getElementById('_memMenu'); if(o){ o.remove(); e.stopPropagation(); } },true);
 // _showMemMenu → dialog.js
 // V1_234: 全記憶VIEWリセット(CLRボタン+確認ダイアログ、M_Viewer_V7.09の#vbm-clr仕様)
 document.getElementById('vbmClr').addEventListener('click',function(e){
@@ -8870,24 +8883,79 @@ window._lnkFast62=function(){
     return false;
   }
   if(!_fst.on){ _fst.on=true; _fst.at={main:now,dock:now}; _fstBg(true); }
-  var force=[], due=null, late=0;
+  var force=[], due=null, late=0, need={};
   ['main','dock'].forEach(function(w){
     var a=_fst[w], b=c[w], k=b[2]/a[2], X=b[0]-a[0]*k, Y=b[1]-a[1]*k, d=window.devicePixelRatio||1, W=b[3]/d, H=b[4]/d;
-    if(a[3]!==b[3]||a[4]!==b[4]||k<0.5||k>2||X>W*0.4||Y>H*0.4||X+W*k<W*0.6||Y+H*k<H*0.6){ force.push(w); return; } // 大きく動いた時は、空白が目立つ前に描き直す
+    var gp=[X,Y,W-X-W*k,H-Y-H*k], m=_bdXf(w,b), cov=!!m&&m.every(function(v,i){ return gp[i]<=0||v>=0; }); // gp=絵の端にできた隙間。cov=隙間を下絵で埋められている
+    if(a[3]!==b[3]||a[4]!==b[4]||k<0.5||k>2||(!cov&&(gp[0]>W*0.4||gp[1]>H*0.4||gp[2]>W*0.4||gp[3]>H*0.4))){ force.push(w); return; } // 大きく動いた時は、空白が目立つ前に描き直す
+    if(m&&m.some(function(v,i){ return gp[i]>0&&v<(i%2?H:W)*0.25; })) need[w]=[gp[0]>0?0.3:gp[2]>0?-0.3:0,gp[1]>0?0.3:gp[3]>0?-0.3:0]; // 下絵が足りなくなりそう → 動いている向きへ広げて描き直す
     _fst['x'+w]='matrix('+k+',0,0,'+k+','+X+','+Y+')';
     var over=now-_fst.at[w]-_fst.gap[w]; if(!_fstSame(a,b)&&over>0&&(!due||over>late)){ due=w; late=over; }
   });
   var ex=force.length?force:(due?[due]:[]);
   ['main','dock'].forEach(function(w){
-    if(ex.indexOf(w)>=0){ _fstExact(w); _fst[w]=c[w]; _fst.at[w]=now; if(ex.length===1) _fst.meas={w:w,t:now}; }
+    if(!force.length&&due===w&&need[w]&&!(_fst.bdLast&&_fst.bdLast[w])){ _bdDraw(w,need[w][0],need[w][1]); (_fst.bdLast=_fst.bdLast||{})[w]=true; _fstXf(w,_fst['x'+w]); if(w==='main') drawOverlay(); else _swRenderOne(_lnk.sw,2); _fst.meas={w:w,t:now}; _fst.at[w]=now-_fst.gap[w]*0.5; }
+    else if(ex.indexOf(w)>=0){ if(_fst.bdLast) _fst.bdLast[w]=false; _fstExact(w); _fst[w]=c[w]; _fst.at[w]=now; if(ex.length===1) _fst.meas={w:w,t:now}; }
     else { _fstXf(w,_fst['x'+w]); if(w==='main') drawOverlay(); else _swRenderOne(_lnk.sw,2); }
   });
   clearTimeout(_fst.t); _fst.t=setTimeout(function(){ scheduleDraw(); },110); // 手が止まったら正確に描く
   return true;
 };
 window._lnkDrawn62=function(){ if(!_lnk) return; var c=_fstCur(); _fst.main=c.main; _fst.dock=c.dock; };
+// ---------- V4_66: 動かした時に、端が黒く(白く)抜けないようにする ----------
+//   V4_62の方法では、見えている範囲の絵しか無いため、動かすと描き直しが済むまで端に何も出なかった。
+//   見えている範囲の縦横2倍の「下絵」(図面＋書込み)を手が止まっている間に描いておき、いつもの絵の下に敷く。動かした時は下絵も一緒にずらす。
+//   画素数は窓と同程度に抑えるため、端は一瞬少し粗く見えるが、止まれば今まで通り正確な絵になる
+var _bd={main:null,dock:null,t:0,ids:new WeakMap(),n:0};
+function _bdId(o){ if(!o) return 0; if(!_bd.ids.has(o)) _bd.ids.set(o,++_bd.n); return _bd.ids.get(o); }
+function _bdKey(){ return [_lnkKey(),_bdId(doc),_bdId(pdfImage&&(pdfImage.base||pdfImage)),typeof pdfPageNum!=='undefined'?pdfPageNum:0,bwMode,colorLightBg,Array.from(hiddenLayers).join(',')].join('|'); } // 違えば別の絵=使わない
+function _bdSame(B){ var a=B.sn; return !!a&&a.h===history.length&&a.i===_bdId(pdfImage&&pdfImage.img)&&a.s.length===strokes.length&&a.s.every(function(v,i){return v===strokes[i];}); } // 書込みが変わっていないか
+function _bdHide(w){ var B=_bd[w]; if(B){ B.ok=false; if(B.el) B.el.style.visibility='hidden'; } }
+function _bdFree(){ clearTimeout(_bd.t); ['main','dock'].forEach(function(w){ var B=_bd[w]; _bd[w]=null; if(B&&B.el){ B.el.width=B.el.height=0; if(B.el.parentNode) B.el.parentNode.removeChild(B.el); } }); }
+function _bdDraw(w,ox,oy){ // ox,oy=先に広げておく向き(窓の大きさに対する割合)
+  var c=_fstCur()[w], d=window.devicePixelRatio||1, W=c[3]/d, H=c[4]/d; if(!(W>0&&H>0)) return;
+  var B=_bd[w]||(_bd[w]={}), q=Math.max(1,d/2), pw=Math.round(W*2*q), ph=Math.round(H*2*q), top=_fstEls(w)[0];
+  if(!B.el){ B.el=document.createElement('canvas'); B.el.className='lnk-bd66'; B.el.style.cssText='position:absolute;left:0;top:0;pointer-events:none;transform-origin:0 0'; }
+  if(B.el.parentNode!==top.parentNode) top.parentNode.insertBefore(B.el,top);
+  if(B.el.width!==pw||B.el.height!==ph){ B.el.width=pw; B.el.height=ph; }
+  B.el.style.width=W*2+'px'; B.el.style.height=H*2+'px';
+  var S=[window.cv,window.ctx,tx,ty,scale,_interacting,_textFitRef,window._pdfScheduleResRefresh], pd=Object.getOwnPropertyDescriptor(window,'devicePixelRatio'), ref=_textFitRef(), ok=false;
+  try{
+    window.cv=B.el; window.ctx=B.ctx=B.ctx||B.el.getContext('2d'); _interacting=false;
+    tx=c[0]+W*(0.5+(ox||0)); ty=c[1]+H*(0.5+(oy||0)); scale=c[2];
+    window._textFitRef=function(){ return ref; }; if(S[7]) window._pdfScheduleResRefresh=function(){}; // 文字の大きさはいつもの絵と同じに。PDFの高解像度化は下絵からは頼まない
+    Object.defineProperty(window,'devicePixelRatio',{configurable:true,get:function(){ return q; }});
+    draw(); drawAnnotation(B.ctx,null,true);
+    B.st=[tx,ty,scale]; B.W=W; B.H=H; B.key=_bdKey(); B.sn={h:history.length,i:_bdId(pdfImage&&pdfImage.img),s:strokes.slice()}; ok=true;
+  }catch(e){ console.warn('[SubWindow] 下絵',e); }
+  finally{
+    window.cv=S[0]; window.ctx=S[1]; tx=S[2]; ty=S[3]; scale=S[4]; _interacting=S[5]; window._textFitRef=S[6]; if(S[7]) window._pdfScheduleResRefresh=S[7];
+    if(pd) Object.defineProperty(window,'devicePixelRatio',pd); else delete window.devicePixelRatio;
+  }
+  if(!ok){ _bdHide(w); return; }
+  B.ok=true; _bdXf(w,c); B.el.style.visibility='';
+}
+function _bdXf(w,b){ // 今の位置に合わせてずらす。戻り値=窓からの余り(左,上,右,下。負なら足りない)
+  var B=_bd[w]; if(!B||!B.ok) return null;
+  var k=b[2]/B.st[2], X=b[0]-B.st[0]*k, Y=b[1]-B.st[1]*k; B.el.style.transform='matrix('+k+',0,0,'+k+','+X+','+Y+')';
+  return [-X,-Y,X+B.W*2*k-B.W,Y+B.H*2*k-B.H];
+}
+function _bdLater(ms){ clearTimeout(_bd.t); _bd.t=setTimeout(_bdIdle,ms); }
+function _bdIdle(){ // 手が止まっている間に、1窓ずつ描いておく
+  if(!_lnk) return;
+  if(_fst.on||_fstGesture()||mouseDown||sketching||document.visibilityState==='hidden'){ _bdLater(400); return; }
+  var c=_fstCur(), k=_bdKey(), d=window.devicePixelRatio||1, w=['main','dock'].find(function(w){ var B=_bd[w],b=c[w];
+    return !B||!B.ok||B.key!==k||!_bdSame(B)||B.W!==b[3]/d||B.H!==b[4]/d||b[2]!==B.st[2]||Math.abs(B.st[0]-b[0]-B.W/2)>B.W*0.1||Math.abs(B.st[1]-b[1]-B.H/2)>B.H*0.1; });
+  if(w){ _bdDraw(w); _bdLater(120); }
+}
+window._bdNote66=function(full,ann){ // いつもの描画の後に呼ばれる
+  if(!_lnk||!(full||ann)) return;
+  var c=_fstCur(), k=_bdKey(), d=window.devicePixelRatio||1;
+  ['main','dock'].forEach(function(w){ var B=_bd[w],b=c[w]; if(!B||!B.ok) return; if(B.key!==k||B.W!==b[3]/d||B.H!==b[4]/d) _bdHide(w); else _bdXf(w,b); });
+  _bdLater(ann&&!full?1000:250);
+};
 function _lnkClose(){
-  if(!_lnk) return; _alnEnd(); _fstOff(); _fst.main=_fst.dock=_fst.prev=null; var L=_lnk,s=L.sw; _lnk=null;
+  if(!_lnk) return; _alnEnd(); _fstOff(); _bdFree(); _fst.main=_fst.dock=_fst.prev=null; var L=_lnk,s=L.sw; _lnk=null;
   var i=subWindows.indexOf(s); if(i>=0) subWindows.splice(i,1); window.subWindows=undefined;
   if(typeof window._closeTextInputIfOwnedBySw92==='function') window._closeTextInputIfOwnedBySw92(s);
   if(typeof window._lassoHideActionBarIfOwnedBySw90==='function') window._lassoHideActionBarIfOwnedBySw90(s);

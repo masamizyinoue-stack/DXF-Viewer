@@ -43,10 +43,10 @@ function updateViewmemoState(i){
     let t=_short?(_short+' '):'';
     if(sv.pdfPageNum) t+='P'+sv.pdfPageNum+' ';
     t+=Math.round(sv.scale*100)+'%';
-    tip.textContent=t;
+    tip.textContent=t+' ／ 右クリックで上書き'; // V4_63: この説明はマウスの時だけ出る(指では非表示)
     tip.title=_vfName206;
   } else {
-    tip.textContent='空 — タップで保存';
+    tip.textContent='空 — クリックで保存';
     tip.removeAttribute('title');
   }
 }

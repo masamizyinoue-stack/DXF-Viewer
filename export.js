@@ -615,7 +615,7 @@ async function exportDxfviewManual(){
         _bkHandleSave(fh); // 今回のFileHandleを記憶（次回のstartIn用）
         _fsaSaved = true;
       } catch(e) {
-        if (e && e.name === 'AbortError') return false; // ユーザーキャンセル → 静かに終了（V0_145: 閉じる連携用にfalseを返す）
+        if (e && e.name === 'AbortError') { showGuide(_CANCEL465,4000); return false; } // ユーザーキャンセル → 静かに終了（V0_145: 閉じる連携用にfalseを返す）
         // APIエラー（権限・非対応等）→ 従来方式でフォールバック
         console.warn('[backup] showSaveFilePicker failed, fallback to <a>:', e);
       }
@@ -655,7 +655,7 @@ async function exportDxfviewManual(){
             _fsaSaved = true; // 共有完了扱い
           }
         } catch (e) {
-          if (e && e.name === 'AbortError') return false; // 共有シートでキャンセル → 閉じ処理も中断
+          if (e && e.name === 'AbortError') { showGuide(_CANCEL465,4000); return false; } // 共有シートでキャンセル → 閉じ処理も中断
           console.warn('[backup] navigator.share failed, fallback to <a>:', e);
         }
       }
@@ -706,6 +706,7 @@ if(_fileBackupBtn234) _fileBackupBtn234.addEventListener('click',exportDxfviewMa
 // まとめて、保存処理(このファイル関数)を「ボタン操作1回につき1回」だけ呼ぶ
 // ようにした。
 // =========================================================
+var _CANCEL465='キャンセルしました(保存していません)'; // V4_65
 async function _saveBlobWithFallback183(blob, fname, typeDesc){
   var _fsaSaved=false;
   // V3_107: 拡張子に応じてMIME/拡張子を切替(PDF保存時に.zipが付く不具合の修正)
@@ -756,8 +757,14 @@ async function _saveBlobWithFallback183(blob, fname, typeDesc){
 
 // V1_183: 複数ファイル一括「HD-PDF書出」。各ファイルのHD-PDFは個別保存せずBlobとして
 // 集め、最後に1つのZIPにまとめて1回だけ保存する(理由は_saveBlobWithFallback183参照)
+// V4_65: まとめて処理の間はタブを切り替えるため、終わったら(途中で失敗しても)見ていた図面へ戻す
+function _batchHome465(){ var f=openFiles[currentFileIdx]; return function(){ var i=openFiles.indexOf(f); if(i>=0&&i!==currentFileIdx) switchToFile(i); }; }
 async function exportHybridPDFBatch183(indices,mode){
-  var collected=[];
+  var home=_batchHome465(), collected=[], skipped=0;
+  try{ skipped=await _hdBatchCollect465(indices,collected); }finally{ home(); }
+  return _hdBatchSave465(indices,mode,collected,skipped);
+}
+async function _hdBatchCollect465(indices,collected){
   var skipped=0;
   for(var i=0;i<indices.length;i++){
     var idx=indices[i];
@@ -771,6 +778,9 @@ async function exportHybridPDFBatch183(indices,mode){
       if(ok===false||collected.length===before) skipped++;
     }catch(e){ console.warn('[batch HD-PDF]',e); skipped++; }
   }
+  return skipped;
+}
+async function _hdBatchSave465(indices,mode,collected,skipped){
   if(collected.length===0){
     if(typeof showGuide==='function') showGuide('HD-PDFを生成できるデータがありませんでした',2500);
     return {count:0,skipped:skipped};
@@ -799,8 +809,8 @@ async function exportHybridPDFBatch183(indices,mode){
     var bytes417=await merged417.save();
     var blobM417=new Blob([bytes417],{type:'application/pdf'});
     var dateStr417=new Date().toISOString().slice(0,10).replace(/-/g,'');
-    await _saveBlobWithFallback183(blobM417,'HD-PDF書出_まとめ_'+used417+'件_'+dateStr417+'.pdf','HD-PDF書出(1つのPDF)');
-    return {count:used417,skipped:skipped};
+    var sv417=await _saveBlobWithFallback183(blobM417,'HD-PDF書出_まとめ_'+used417+'件_'+dateStr417+'.pdf','HD-PDF書出(1つのPDF)');
+    return {count:used417,skipped:skipped,cancelled:sv417===false};
   }
   if(typeof JSZip==='undefined'){
     if(typeof showGuide==='function') showGuide('ZIP機能が読み込まれていません',2000);
@@ -817,8 +827,8 @@ async function exportHybridPDFBatch183(indices,mode){
   var blob183=await zip183.generateAsync({type:'blob'});
   var dateStr183=new Date().toISOString().slice(0,10).replace(/-/g,'');
   var zipFname183='HD-PDF書出_'+collected.length+'件_'+dateStr183+'.zip';
-  await _saveBlobWithFallback183(blob183, zipFname183, 'HD-PDF書出(ZIP)');
-  return {count:collected.length, skipped:skipped};
+  var sv183=await _saveBlobWithFallback183(blob183, zipFname183, 'HD-PDF書出(ZIP)');
+  return {count:collected.length, skipped:skipped, cancelled:sv183===false};
 }
 
 // V1_183: 複数ファイル一括「バックアップ」。各ファイルの書込みバックアップを
@@ -832,7 +842,8 @@ async function exportDxfviewManualBatch183(indices){
   var zip183=new JSZip();
   var included=0, skipped=0;
   var usedFolders183={};
-  for(var i=0;i<indices.length;i++){
+  var home183=_batchHome465(); // V4_65
+  try{ for(var i=0;i<indices.length;i++){
     var idx=indices[i];
     var f=openFiles[idx];
     var fname183=(f&&(f.currentFileName||f.name))||'';
@@ -849,7 +860,7 @@ async function exportDxfviewManualBatch183(indices){
     folder183.file(entry.dxfviewName, entry.payloadJson);
     if(entry.drawBuf&&entry.drawName) folder183.file(entry.drawName, entry.drawBuf);
     included++;
-  }
+  } }finally{ home183(); }
   if(included===0){
     if(typeof showGuide==='function') showGuide('バックアップするデータがありませんでした',2500);
     return {count:0,skipped:skipped};
@@ -857,7 +868,7 @@ async function exportDxfviewManualBatch183(indices){
   var blob183=await zip183.generateAsync({type:'blob'});
   var dateStr183b=new Date().toISOString().slice(0,10).replace(/-/g,'');
   var zipFname183=(included+'件_書込みバックアップ_'+dateStr183b)+'.zip';
-  await _saveBlobWithFallback183(blob183, zipFname183, 'まとめてバックアップ(ZIP)');
+  if(await _saveBlobWithFallback183(blob183, zipFname183, 'まとめてバックアップ(ZIP)')===false) return {count:included, skipped:skipped, cancelled:true}; // V4_65: キャンセルを「完了」にしない
   if(typeof _abMarkSaved==='function') _abMarkSaved();
   return {count:included, skipped:skipped};
 }
@@ -922,7 +933,7 @@ async function exportAllDvBackup223(){
     var d225=new Date();
     var dateStr223=String(d225.getFullYear()).slice(-2)+String(d225.getMonth()+1).padStart(2,'0')+String(d225.getDate()).padStart(2,'0');
     var fname223=dateStr223+'_全書込みデータ_'+recs.length+'件.zip';
-    await _saveBlobWithFallback183(blob223, fname223, '全書込みデータ(ZIP)');
+    if(await _saveBlobWithFallback183(blob223, fname223, '全書込みデータ(ZIP)')===false){ showGuide(_CANCEL465,4000); return; }
     if(typeof showGuide==='function') showGuide('全書込みデータをZIPに保存しました('+recs.length+'件)',2500);
   }catch(e){
     console.warn('[all dv backup] failed',e);
@@ -1172,126 +1183,139 @@ function _showRestoreFilePicker262(pairs){
     document.body.appendChild(ov);
   });
 }
-async function importAllDvBackup232(){
-  if(typeof JSZip==='undefined'){
-    if(typeof showGuide==='function') showGuide('ZIP機能が読み込まれていません',2000);
-    return;
-  }
-  var input=document.createElement('input');
-  input.type='file';
-  input.accept='.zip';
-  input.multiple=true;
-  input.onchange=async function(e){
-    var files=Array.from(e.target.files||[]);
-    if(files.length===0) return;
-    if(!confirm(files.length+'個のZIPを読み込み、書込み履歴をまとめて復元します。元図面が同梱されている場合は、開く図面を後で選択できます。同じファイルのデータが複数ある場合は、保存日時が新しい方を残します。よろしいですか？'))return;
-    if(typeof showGuide==='function') showGuide('復元中…',2000);
-    var _drawExtRe261=/\.(dxf|pdf|tdf|xlsx|xls|csv)$/i;
+// ---------- V4_64: 復元で今の書込みを失わないための作り直し ----------
+//   従来の問題: ①開いている図面には復元した書込みが出ず、次の自動保存で上書きされた
+//               ②図面同梱のZIPは、端末の方が新しくても無条件に古い内容へ置き換えた
+//               ③端末の記録を読めなかった時に「記録なし」と扱っていた
+//   端末とZIPで内容が違うファイルは、どちらを残すかを必ず選んでもらう。置き換える前の内容は履歴に残し、残せなければ中止する
+function _rsN64(s,d){ return (s||[]).length+(d||[]).length; }
+function _rsReadDv64(){ // 端末の全記録。読めなければreject(「記録なし」と区別する)
+  function once(){ return new Promise(function(ok,ng){
+    var t=setTimeout(function(){ ng(new Error('timeout')); },20000);
+    _dvOpenIdb(function(e,db){ if(e||!db){ clearTimeout(t); ng(e||new Error('open')); return; }
+      try{ var g=db.transaction('dv','readonly').objectStore('dv').getAll(); g.onsuccess=function(){ clearTimeout(t); ok(g.result||[]); }; g.onerror=function(){ clearTimeout(t); ng(g.error); }; }catch(x){ clearTimeout(t); ng(x); } }); }); }
+  return once().catch(function(){ _dvResetConn440(); return once(); });
+}
+function _rsPutDv64(recs){ // 全部書けるか、1件も書かないか
+  return new Promise(function(ok,ng){ if(!recs.length){ ok(); return; }
+    _dvOpenIdb(function(e,db){ if(e||!db){ ng(e||new Error('open')); return; }
+      try{ var tx=db.transaction('dv','readwrite'),s=tx.objectStore('dv'); recs.forEach(function(r){ s.put(r); });
+        tx.oncomplete=function(){ ok(); }; tx.onabort=function(){ ng(tx.error||new Error('abort')); }; }catch(x){ ng(x); } }); });
+}
+// items:[{name,dn,dts,zn,zts,zip(既定でZIPならtrue)}] → [true=ZIPを使う/false=端末を残す] / 中止はnull
+function _rsAsk64(items){
+  return new Promise(function(res){
+    var pick=items.map(function(i){return !!i.zip;}), paint=[];
+    var el=function(tag,css,txt){ var e=document.createElement(tag); e.style.cssText=css; if(txt!=null) e.textContent=txt; return e; };
+    var ov=el('div','position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center'); ov.id='rsAsk64';
+    var box=el('div','background:#1e2530;border:1.5px solid rgba(0,212,255,.4);border-radius:16px;padding:18px;max-width:620px;width:92%;max-height:84vh;display:flex;flex-direction:column;box-sizing:border-box;color:#eee');
+    box.appendChild(el('div','font-size:15px;font-weight:700;margin-bottom:4px','どちらの書込みを残しますか？('+items.length+'件)'));
+    box.appendChild(el('div','font-size:12px;color:#aac8e8;line-height:1.5;margin-bottom:10px','この端末とZIPで、書込みの内容が違います。色の付いた方を残します。使わなかった端末の内容は、「書込みを戻す」の履歴に残ります。'));
+    var bb='flex:1;padding:9px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:transparent;color:#eee;font-size:12px;cursor:pointer';
+    if(items.length>1){ var r0=el('div','display:flex;gap:8px;margin-bottom:10px');
+      [['全てこの端末',false],['全てZIP',true]].forEach(function(q){ var bt=el('button',bb,q[0]); bt.onclick=function(){ pick=pick.map(function(){return q[1];}); paint.forEach(function(f){f();}); }; r0.appendChild(bt); }); box.appendChild(r0); }
+    var li=el('div','overflow-y:auto;flex:1;min-height:0;margin-bottom:12px');
+    items.forEach(function(it,i){
+      var row=el('div','padding:8px 2px;border-bottom:1px solid rgba(255,255,255,.12)'); row.appendChild(el('div','font-size:13px;margin-bottom:6px;overflow-wrap:anywhere',it.name));
+      var two=el('div','display:flex;gap:8px'), bs=[['この端末',it.dn,it.dts,false],['ZIP',it.zn,it.zts,true]].map(function(q){
+        var bt=el('button','',''); bt.dataset.zip=q[3]?1:0; bt.appendChild(el('div','font-weight:700',q[0]+'：'+(q[1]?q[1]+'件':'書込みなし'))); bt.appendChild(el('div','font-size:11px;opacity:.85;margin-top:2px',q[2]?_bkFmtTs443(q[2]).slice(0,-3):'日時不明'));
+        bt.onclick=function(){ pick[i]=q[3]; p(); }; two.appendChild(bt); return bt; });
+      var p=function(){ bs.forEach(function(bt,k){ var on=pick[i]===(k===1); bt.style.cssText='flex:1;padding:9px;border-radius:8px;font-size:13px;cursor:pointer;color:#fff;border:2px solid '+(on?'#00d4ff':'#444')+';background:'+(on?'#00687a':'#2a3040'); }); };
+      paint.push(p); p(); row.appendChild(two); li.appendChild(row);
+    });
+    box.appendChild(li);
+    var r1=el('div','display:flex;gap:8px'), ok=el('button','flex:2;padding:12px;border-radius:9px;border:none;background:#00838f;color:#fff;font-size:14px;font-weight:700;cursor:pointer','この内容で復元'), ng=el('button','flex:1;padding:12px;border-radius:9px;border:none;background:#333;color:#ccc;font-size:13px;cursor:pointer','中止');
+    ok.onclick=function(){ ov.remove(); res(pick); }; ng.onclick=function(){ ov.remove(); res(null); };
+    r1.appendChild(ok); r1.appendChild(ng); box.appendChild(r1); ov.appendChild(box); document.body.appendChild(ov);
+  });
+}
+function _rsOpen64(fk){ return openFiles.find(function(f){ return _wsFk429(f)===fk; }); }
+function _rsMem64(f){ var c=openFiles[currentFileIdx]===f; return {s:(c?strokes:f.strokes)||[],d:(c?dims:f.dims)||[]}; }
+function _rsSetOpen64(f,fk,rec){ // 開いているファイルへ反映。配列は共有されているので、中身だけ入れ替える
+  var cur=openFiles[currentFileIdx]===f, c=JSON.parse(_wsJson448(rec.strokes,rec.dims));
+  if(cur){ if(typeof snapshot==='function') snapshot(); f.strokes=strokes; f.dims=dims; }
+  f.strokes=f.strokes||[]; f.dims=f.dims||[];
+  f.strokes.length=0; c[0].forEach(function(v){ f.strokes.push(v); }); f.dims.length=0; c[1].forEach(function(v){ f.dims.push(v); });
+  f._wHash448=_hashStr448(_wsJson448(f.strokes,f.dims)); f._wTs448=Date.parse(rec.savedAt)||Date.now(); delete _dvOk448[fk];
+  if(cur){ if(typeof updateUndoRedo==='function') updateUndoRedo(); scheduleDraw(); scheduleOverlay(); }
+}
+async function _rsRestoreZips64(files){
+  var drawRe=/\.(dxf|pdf|tdf|xlsx|xls|csv)$/i, best={}, zips=0, read=0;
+  for(var fi=0;fi<files.length;fi++){
+    if(!files[fi].name.toLowerCase().endsWith('.zip')) continue;
     try{
-      // 現在端末にあるデータも比較対象に含める(古いバックアップで誤って上書きしない)
-      var allRecs=await _dvGetAll232();
-      var zipFileCount=0, zipRecCount=0;
-      var drawPairs261=[]; // {zipObj,drawName,dvText} 元図面が同梱されていたものだけ
-      for(var fi=0; fi<files.length; fi++){
-        var f=files[fi];
-        if(!f.name.toLowerCase().endsWith('.zip')) continue;
+      var z=await JSZip.loadAsync(files[fi]), names=Object.keys(z.files).filter(function(n){ return !z.files[n].dir&&!n.endsWith('/'); }), dir=function(n){ return n.slice(0,n.lastIndexOf('/')+1); };
+      for(var ni=0;ni<names.length;ni++){
+        var nm=names[ni]; if(!nm.toLowerCase().endsWith('.dxfview')) continue;
         try{
-          var zipObj=await JSZip.loadAsync(f);
-          // ディレクトリエントリ自体は除外(V2_58と同じ理由)
-          var names=Object.keys(zipObj.files).filter(function(n){
-            var zf=zipObj.files[n];
-            return !(zf&&zf.dir)&&!n.endsWith('/');
-          });
-          // フォルダ(親パス)ごとにグループ化し、フォルダ内に元図面が同梱されているかを見る
-          var byFolder261={};
-          names.forEach(function(n){
-            var idx=n.lastIndexOf('/');
-            var folder=idx>=0?n.slice(0,idx):'';
-            (byFolder261[folder]=byFolder261[folder]||[]).push(n);
-          });
-          for(var ni=0; ni<names.length; ni++){
-            var nm=names[ni];
-            if(!nm.toLowerCase().endsWith('.dxfview')) continue;
-            var txt=await zipObj.files[nm].async('string');
-            try{
-              var rec=JSON.parse(txt);
-              var normRec=_normalizeDvRec261(rec);
-              if(normRec){ allRecs.push(normRec); zipRecCount++; }
-              else{ console.warn('[all dv restore] fk/meta.fileKeyが見つからないためスキップ',nm); continue; }
-              // 同じフォルダ内に元図面(既知拡張子)があれば、後でタブとして開く対象に追加
-              var idx2=nm.lastIndexOf('/');
-              var folder2=idx2>=0?nm.slice(0,idx2):'';
-              var siblings=byFolder261[folder2]||[];
-              var drawName261=siblings.find(function(s){return s!==nm&&_drawExtRe261.test(s);});
-              if(drawName261){ drawPairs261.push({zipObj:zipObj,drawName:drawName261,dvText:txt}); }
-            }catch(pe){ console.warn('[all dv restore] parse error',nm,pe); }
-          }
-          zipFileCount++;
-        }catch(ze){
-          console.warn('[all dv restore] zip read error',f.name,ze);
-          alert('『'+f.name+'』の読み込みに失敗しました。他のZIPの処理は続けます。');
-        }
+          var raw=JSON.parse(await z.files[nm].async('string')), rec=_normalizeDvRec261(raw); if(!rec) continue; read++;
+          var c={rec:rec,raw:raw,n:_rsN64(rec.strokes,rec.dims),ts:Date.parse(rec.savedAt)||0,whole:!raw.fk,z:z,draw:names.find(function(s){ return dir(s)===dir(nm)&&drawRe.test(s); })}, o=best[rec.fk];
+          // 同じファイルが複数ある時は新しい方。ただし、書込みの無い記録より、書込みのある記録を優先する
+          if(!o||(!!c.n!==!!o.n?c.n>0:c.ts>o.ts)){ if(o&&!c.draw&&o.draw){ c.draw=o.draw; c.z=o.z; } best[rec.fk]=c; } else if(!o.draw&&c.draw){ o.draw=c.draw; o.z=c.z; }
+        }catch(e){ console.warn('[復元] 読めない記録',nm,e); }
       }
-      if(zipFileCount===0){
-        alert('有効なZIPファイルがありませんでした');
-        return;
+      zips++;
+    }catch(e){ console.warn('[復元] ZIP',e); alert('『'+files[fi].name+'』の読み込みに失敗しました。他のZIPの処理は続けます。'); }
+  }
+  var fks=Object.keys(best); if(!fks.length){ alert('ZIPの中に、復元できる書込みデータがありませんでした'); return; }
+  // 端末にある内容。開いているファイルは、画面の内容が最新
+  var dev={}; (await _rsReadDv64()).forEach(function(r){ if(best[r.fk]) dev[r.fk]={j:_wsJson448(r.strokes,r.dims),n:_rsN64(r.strokes,r.dims),ts:Date.parse(r.savedAt)||0}; });
+  function overlay(){ openFiles.forEach(function(f){ var k=_wsFk429(f); if(!best[k]) return; var m=_rsMem64(f), j=_wsJson448(m.s,m.d); if(!dev[k]||dev[k].j!==j) dev[k]={j:j,n:_rsN64(m.s,m.d),ts:Date.now()}; }); }
+  overlay();
+  var unread=fks.filter(function(k){ return _unread448[k]; }), use={}, ask=[];
+  fks.forEach(function(k){
+    var b=best[k], d=dev[k]; if(unread.indexOf(k)>=0) return;
+    if(!d) use[k]=true;
+    else if(!b.n||d.j===_wsJson448(b.rec.strokes,b.rec.dims)) return; // 同じ内容、またはZIP側に書込みが無い → 端末のまま
+    else ask.push(k);
+  });
+  if(ask.length){
+    // 既定: 端末に書込みが無ければZIP。図面同梱のZIPは日時が「ZIPを作った時刻」で内容の新旧が分からないため、端末を既定にする
+    var ans=await _rsAsk64(ask.map(function(k){ var b=best[k],d=dev[k]; return {name:b.rec.fileName||k,dn:d.n,dts:d.ts,zn:b.n,zts:b.ts,zip:!d.n||(!b.whole&&b.ts>d.ts)}; }));
+    if(!ans){ showGuide('復元を中止しました(何も変えていません)',2500); return; }
+    ask.forEach(function(k,i){ if(ans[i]) use[k]=true; });
+  }
+  overlay(); // 選んでいる間に変わった分も含める
+  var recs=[], ks=Object.keys(use), now=new Date().toISOString();
+  for(var i=0;i<ks.length;i++){
+    var k=ks[i], b=best[k];
+    if(dev[k]&&dev[k].n){ try{ await _histAdd448(k,b.rec.fileName||'',dev[k].j,'復元前の状態',Date.now(),true); }catch(e){ alert('今の書込みを履歴に残せなかったため、復元を中止しました(何も変えていません)。\n端末の空き容量を確認してください。'); return; } }
+    var r=Object.assign({},b.rec); if(dev[k]) r.savedAt=now; delete r.wHash429; b.rec=r; recs.push(r);
+  }
+  await _rsPutDv64(recs);
+  ks.forEach(function(k){ delete _dvOk448[k]; var f=_rsOpen64(k); if(f) _rsSetOpen64(f,k,best[k].rec); });
+  if(openFiles.length) doSave();
+  // 図面が入っていれば、開く図面を選ぶ
+  var pairs=fks.filter(function(k){ return best[k].draw; }).map(function(k){ return {fk:k,drawName:best[k].draw,z:best[k].z}; }), sel=pairs, opened=0, failed=0;
+  if(pairs.length>1) sel=await _showRestoreFilePicker262(pairs)||[];
+  for(var q=0;q<sel.length;q++){
+    try{
+      var p=sel[q], buf=await p.z.files[p.drawName].async('arraybuffer'), nm2=p.drawName.split('/').pop(), fk2=_fileKey(nm2,buf.byteLength);
+      var old=openFiles.findIndex(function(x){ return (x.currentFileName||x.name)===nm2&&x.fileKey!==fk2; }); if(old>=0) doCloseTab(old);
+      await openDxfFromDb(nm2,buf);
+      var cf=openFiles[currentFileIdx]; if(!cf||_wsFk429(cf)!==fk2){ failed++; continue; } // 開けなかった時に、別の図面へ書込みを入れない
+      if(use[p.fk]&&p.fk===fk2){
+        var m=_rsMem64(cf), want=best[p.fk].rec, raw2=best[p.fk].raw; if(_wsJson448(m.s,m.d)!==_wsJson448(want.strokes,want.dims)) _rsSetOpen64(cf,fk2,want);
+        if(raw2.hiddenLayers){ hiddenLayers=new Set(raw2.hiddenLayers); cf.hiddenLayersArr=Array.from(hiddenLayers); if(typeof buildLayerModal==='function') buildLayerModal(); }
+        (raw2.savedViews||[]).slice(0,5).forEach(function(v,n){ if(v&&!savedViews[n]) savedViews[n]=v; }); for(var n=0;n<5;n++) updateViewmemoState(n); // 記憶VIEWは空いている番号だけ入れる
+        scheduleDraw(); doSave();
       }
-      // fk(ファイル名+サイズ)ごとにグループ化し、savedAtが最も新しいものだけ残す
-      var byFk={};
-      allRecs.forEach(function(rec){
-        var cur=byFk[rec.fk];
-        if(!cur){ byFk[rec.fk]=rec; return; }
-        var curT=Date.parse(cur.savedAt||0)||0;
-        var newT=Date.parse(rec.savedAt||0)||0;
-        if(newT>curT) byFk[rec.fk]=rec;
-      });
-      var mergedRecs=Object.keys(byFk).map(function(k){return byFk[k];});
-      await _dvPutAll232(mergedRecs);
-      // V2_62: 「同梱されている図面を無条件に全部開くのは良くない」との指摘への対応。
-      // 複数件見つかった場合は、開く図面をチェックボックスで選ばせる。1件だけなら
-      // 選ぶまでもないため従来通りそのまま開く
-      var toOpen261=drawPairs261;
-      if(drawPairs261.length>1){
-        var picked262=await _showRestoreFilePicker262(drawPairs261);
-        toOpen261=picked262||[]; // キャンセル時は1件も開かない(書込みデータの統合のみ)
-      }
-      // V2_61: 元図面が同梱されていたものは、バックアップ復元ボタンと同じ手順
-      // (二重オープン防止→開く→書込み適用)で順番に新しいタブとして開く
-      var openedCount261=0, failedCount261=0;
-      for(var pi261=0; pi261<toOpen261.length; pi261++){
-        var pair=toOpen261[pi261];
-        try{
-          var drawBuf261=await pair.zipObj.files[pair.drawName].async('arraybuffer');
-          var _shortName261=pair.drawName.split('/').pop();
-          if(typeof openFiles!=='undefined'&&typeof _fileKey==='function'){
-            var _fkNew261=_fileKey(_shortName261,drawBuf261.byteLength);
-            var _staleIdx261=openFiles.findIndex(function(x){
-              return (x.currentFileName||x.name)===_shortName261 && x.fileKey!==_fkNew261;
-            });
-            if(_staleIdx261>=0&&typeof doCloseTab==='function') doCloseTab(_staleIdx261);
-          }
-          if(typeof openDxfFromDb!=='function'){ failedCount261++; continue; }
-          await openDxfFromDb(_shortName261,drawBuf261);
-          _applyDxfviewJson176(pair.dvText,{drawName:_shortName261,drawOpened:true});
-          openedCount261++;
-        }catch(oe261){
-          console.warn('[all dv restore] draw open error',pair.drawName,oe261);
-          failedCount261++;
-        }
-      }
-      var _msg261='全バックアップ復元が完了しました\n'+
-        'ZIP: '+zipFileCount+'個 / 書込みデータ: '+zipRecCount+'件読込→'+mergedRecs.length+'件に統合';
-      if(drawPairs261.length>0){
-        _msg261+='\n元図面あり: '+drawPairs261.length+'件中 '+openedCount261+'件を新しいタブで開きました';
-        if(failedCount261>0) _msg261+='('+failedCount261+'件は開けませんでした)';
-        if(toOpen261.length===0) _msg261+='\n(図面は開かず、書込みデータの統合のみ行いました)';
-      }
-      alert(_msg261);
-      if(typeof verify==='function') verify('全バックアップ復元',{zipFileCount:zipFileCount,zipRecCount:zipRecCount,mergedCount:mergedRecs.length,openedCount:openedCount261,failedCount:failedCount261});
-    }catch(err){
-      console.warn('[all dv restore] failed',err);
-      alert('全バックアップ復元に失敗しました: '+err.message);
-    }
+      opened++;
+    }catch(e){ console.warn('[復元] 図面',e); failed++; }
+  }
+  var keep=ask.filter(function(k){ return !use[k]; }).length;
+  alert('復元が完了しました\nZIP: '+zips+'個 / 書込みデータ: '+read+'件\nZIPから戻した図面: '+ks.length+'件'+(keep?'\n端末の書込みを残した図面: '+keep+'件':'')+'\n変更なし(同じ内容など): '+(fks.length-ks.length-keep-unread.length)+'件'+
+    (unread.length?'\n読込中のため見送った図面: '+unread.length+'件(少し待ってから、もう一度復元してください)':'')+(pairs.length?'\n開いた図面: '+opened+'件'+(failed?'(開けなかった図面: '+failed+'件)':''):''));
+  if(typeof verify==='function') verify('全バックアップ復元',{zips:zips,read:read,used:ks.length,keep:keep,opened:opened,failed:failed});
+}
+async function importAllDvBackup232(){
+  if(typeof JSZip==='undefined'){ showGuide('ZIP機能が読み込まれていません',2000); return; }
+  var input=document.createElement('input'); input.type='file'; input.accept='.zip'; input.multiple=true;
+  input.onchange=async function(e){
+    var files=Array.from(e.target.files||[]); if(!files.length) return;
+    if(!confirm(files.length+'個のZIPから書込みを復元します。\n今の端末と内容が違う図面は、どちらを残すかを次の画面で選べます。よろしいですか？')) return;
+    showGuide('復元中…',2000);
+    try{ await _rsRestoreZips64(files); }catch(err){ console.warn('[復元] 失敗',err); alert('復元に失敗しました: '+((err&&err.message)||err)); }
   };
   input.click();
 }
@@ -1389,6 +1413,18 @@ function importDxfviewManual(){
         } else {
           // V1_179: 見落とされやすいため、消えるガイドではなくalertで必ず気づけるようにする
           alert('このZIPには元図面(DXF/tdf)が同梱されていません。\nZIP内のファイル: '+names.join(', ')+'\n書込みデータのみ、現在開いているファイルに復元します。');
+        }
+        // V4_64: 今の書込みと違う時は、どちらを残すかを選んでもらう(従来は無条件に置き換えていた)
+        var _cf64=openFiles[currentFileIdx];
+        if(_drawOpened179&&(!_cf64||(_cf64.currentFileName||_cf64.name)!==drawName)){ alert('ZIP内の図面を開けなかったため、復元を中止しました'); return; }
+        if(_cf64){
+          var _fk64=_wsFk429(_cf64); if(_unread448[_fk64]){ alert('この図面の今の書込みを読込中です。少し待ってから、もう一度復元してください'); return; }
+          var _z64=JSON.parse(dvText), _m64=_rsMem64(_cf64), _j64=_wsJson448(_m64.s,_m64.d), _n64=_rsN64(_m64.s,_m64.d);
+          if(_n64&&_j64!==_wsJson448(_z64.strokes,_z64.dims)){
+            var _a64=await _rsAsk64([{name:_cf64.currentFileName||_cf64.name,dn:_n64,dts:_cf64._wTs448||0,zn:_rsN64(_z64.strokes,_z64.dims),zts:Date.parse(_z64.createdAt||_z64.savedAt)||0,zip:false}]);
+            if(!_a64||!_a64[0]){ showGuide('この端末の書込みを残しました',2500); return; }
+            try{ await _histAdd448(_fk64,_cf64.currentFileName||'',_j64,'復元前の状態',Date.now(),true); }catch(e){ alert('今の書込みを履歴に残せなかったため、復元を中止しました'); return; }
+          }
         }
         _applyDxfviewJson176(dvText,{drawName:drawName,drawOpened:_drawOpened179});
       }).catch(function(err){
@@ -2741,7 +2777,7 @@ async function exportPdfMergedHybrid190(pageNums,_opts62){
       return true;
     }
     var fname190=(currentFileName||'drawing').replace(/\.[^.]+$/,'')+'_hd.pdf';
-    await _saveBlobWithFallback183(blob190,fname190,'PDF (書込み・寸法付き)');
+    if(await _saveBlobWithFallback183(blob190,fname190,'PDF (書込み・寸法付き)')===false){ showGuide(_CANCEL465,4000); return false; }
     showGuide(failedPages190.length?('HD-PDFを保存しました(失敗ページ:'+failedPages190.join(',')+')'):'HD-PDFを保存しました',2500);
     return true;
   }catch(e190){
