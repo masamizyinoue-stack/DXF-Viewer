@@ -1172,6 +1172,17 @@ function rafLoop(){
   if(typeof _syncLassoActionBar90==='function') _syncLassoActionBar90();
 }
 
+// V4_67: PDFのページ全体の絵の縮小版(最大400万画素)。連動窓の手が止まっている間に1回だけ作る
+var _pdfLite67=false, _pdfTask67=null;
+function _pdfMakeSmall67(){ // 戻り値 true=今作った
+  var f=pdfImage&&(pdfImage.base||pdfImage); if(!f||!f.img||!f.img.width) return false;
+  if(f._small67&&f._small67.src===f.img) return false;
+  var k=Math.min(0.5,Math.sqrt(4e6/(f.img.width*f.img.height))), c=document.createElement('canvas');
+  c.width=Math.max(1,Math.round(f.img.width*k)); c.height=Math.max(1,Math.round(f.img.height*k));
+  var x=c.getContext('2d'); x.imageSmoothingEnabled=true; x.imageSmoothingQuality='high'; x.drawImage(f.img,0,0,c.width,c.height);
+  f._small67={img:c,src:f.img}; return true;
+}
+function _pdfPause67(){ var t=_pdfTask67; if(t){ _pdfTask67=null; try{ t.cancel(); }catch(e){} } } // 高解像度の作り直しを中断する(止まったらやり直す)
 function draw(){
   const dpr=window.devicePixelRatio||1;
   ctx.clearRect(0,0,cv.width,cv.height);
@@ -1190,12 +1201,20 @@ function draw(){
   if(!doc&&!pdfImage){ctx.restore();return;}
   if(pdfImage){
     // V3_60: 高解像度タイルの外側(パン直後・サブ窓の範囲外)が黒く抜けないよう、ページ全体の低解像度画像を下に敷く
-    if(pdfImage.base&&pdfImage.base.img){
-      const[bx,by]=w2s(pdfImage.base.wx,pdfImage.base.wy);
-      ctx.drawImage(pdfImage.base.img,bx,by,pdfImage.base.ww*scale,pdfImage.base.wh*scale);
+    // V4_67: 高解像度の絵が画面を全部覆っている時は、隠れて見えないページ全体の絵を描かない。
+    //   連動窓を動かしている間(_pdfLite67)は、ページ全体の絵の代わりに縮小版を使う(大きな絵の縮小描画が、動きの遅さの主な原因だったため)
+    const _b67=pdfImage.base&&pdfImage.base.img?pdfImage.base:null, _full67=_b67||pdfImage;
+    const _s67=_pdfLite67&&_full67._small67&&_full67._small67.src===_full67.img?_full67._small67:null;
+    const[sx,sy]=w2s(pdfImage.wx,pdfImage.wy), _tw67=pdfImage.ww*scale, _th67=pdfImage.wh*scale;
+    const _enough67=!!_s67&&_s67.img.width/_full67.ww>=scale*dpr*0.98; // 縮小版だけで足りる解像度
+    if(_b67||_enough67){
+      const _cov67=!_enough67&&sx<=-1&&sy<=-1&&sx+_tw67>=W+1&&sy+_th67>=H+1;
+      const[bx,by]=w2s(_full67.wx,_full67.wy);
+      if(!_cov67) ctx.drawImage(_s67?_s67.img:_full67.img,bx,by,_full67.ww*scale,_full67.wh*scale);
     }
-    const[sx,sy]=w2s(pdfImage.wx,pdfImage.wy);
-    ctx.drawImage(pdfImage.img,sx,sy,pdfImage.ww*scale,pdfImage.wh*scale);
+    if(!_enough67) ctx.drawImage(pdfImage.img,sx,sy,_tw67,_th67);
+    if(!_enough67&&pdfImage.tiles68) pdfImage.tiles68.filter(Boolean).sort((a,b)=>a.img.width/a.ww-b.img.width/b.ww).forEach(t=>{ // V4_68
+      const[ax,ay]=w2s(t.wx,t.wy),aw=t.ww*scale,ah=t.wh*scale; if(ax<W&&ay<H&&ax+aw>0&&ay+ah>0) ctx.drawImage(t.img,ax,ay,aw,ah); });
     // V1_85: 現在の表示(このdraw()がメイン画面/サブ窓のどちらであっても)を踏まえて、
     // ズーム倍率に対して解像度が不足していないか・表示範囲が現在のタイル内に収まっているかを
     // デバウンス付きで確認する。実際の再レンダリングは操作が落ち着いてから1回だけ行われる
@@ -1832,7 +1851,7 @@ function _pdfImgCurrentRect(){
 
 // メイン画面＋開いている全サブ窓(PDFは同一ファイルを別倍率で表示するだけ)の表示範囲(世界座標)を
 // 1つの矩形にまとめ、必要な再レンダリング解像度とあわせて返す。表示中の範囲が無ければnull
-function _pdfNeededRectAndScale(pageRawW,pageRawH){
+function _pdfNeededRectAndScale(pageRawW,pageRawH,only68,cap68){ // V4_68: only68=この表示だけで求める
   if(!cv) return null;
   var dpr=window.devicePixelRatio||1;
   var views=[{txv:tx,tyv:ty,scalev:scale,cw:cv.width/dpr,ch:cv.height/dpr}];
@@ -1846,6 +1865,7 @@ function _pdfNeededRectAndScale(pageRawW,pageRawH){
   if(typeof detailInset!=='undefined'&&detailInset&&detailInset.visible&&detailInset.scale&&detailInset.W&&detailInset.H){
     views.push({txv:detailInset.tx,tyv:detailInset.ty,scalev:detailInset.scale,cw:detailInset.W,ch:detailInset.H});
   }
+  if(only68===true) return views; if(only68) views=[only68];
   var x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity,maxScale=0;
   views.forEach(function(v){
     if(!v.scalev||!v.cw||!v.ch) return;
@@ -1867,8 +1887,9 @@ function _pdfNeededRectAndScale(pageRawW,pageRawH){
   var targetScale=Math.min(PDF_MAX_RENDER_SCALE,Math.max(PDF_BASE_SCALE,maxScale*dpr*1.15));
   // タイルの画素数が上限を超える場合は解像度を落として収める(範囲が広い時の暴走防止)
   var tileW=(x1-x0)*targetScale, tileH=(y1-y0)*targetScale;
-  if(tileW*tileH>PDF_MAX_TILE_PIXELS){
-    var shrink=Math.sqrt(PDF_MAX_TILE_PIXELS/(tileW*tileH));
+  var _cap=cap68||PDF_MAX_TILE_PIXELS;
+  if(tileW*tileH>_cap){
+    var shrink=Math.sqrt(_cap/(tileW*tileH));
     targetScale=Math.max(PDF_BASE_SCALE,targetScale*shrink);
   }
   return {rect:{x0:x0,y0:y0,x1:x1,y1:y1},targetScale:targetScale};
@@ -1897,7 +1918,10 @@ async function _pdfRenderVisibleTile(page,rect,targetScale,curPdfDoc,curPageNum,
   var cw=Math.max(1,px1-px0), ch=Math.max(1,py1-py0);
   var tileCanvas=document.createElement('canvas');
   tileCanvas.width=cw; tileCanvas.height=ch;
-  await page.render({canvasContext:tileCanvas.getContext('2d'),viewport:fullVp,transform:[1,0,0,1,-px0,-py0]}).promise;
+  var task67=page.render({canvasContext:tileCanvas.getContext('2d'),viewport:fullVp,transform:[1,0,0,1,-px0,-py0]}); _pdfTask67=task67; // V4_67
+  try{ await task67.promise; }
+  catch(e67){ tileCanvas.width=tileCanvas.height=0; if(e67&&e67.name==='RenderingCancelledException'){ _pdfScheduleResRefresh(); return; } throw e67; }
+  finally{ if(_pdfTask67===task67) _pdfTask67=null; }
   // レンダリング完了時点でタブ切替・ページ送りが起きていたら、古い結果は反映しない
   if(pdfDoc!==curPdfDoc||pdfPageNum!==curPageNum) return;
   // V3_60: 位置は「実際に描いたピクセル境界(px0,py0,cw,ch)」から決める。従来は丸め前の範囲を使っていたため、
@@ -1908,12 +1932,34 @@ async function _pdfRenderVisibleTile(page,rect,targetScale,curPdfDoc,curPageNum,
 }
 
 // 現在の表示範囲・ズーム倍率を確認し、必要なら表示範囲だけを高解像度で再レンダリングする
+// V4_68: 三面図の時は、4つの窓が離れた所を見るため、1枚の大きな絵ではなく窓ごとに高解像度の絵を作る(pdfImage.tiles68)
+async function _pdfTiles68(page,rawVp,curDoc,curPage){
+  var n=0, again=false; _pdfRerenderBusy=true;
+  try{
+    for(var i=0;;i++){
+      var vs=_pdfNeededRectAndScale(rawVp.width,rawVp.height,true); if(!vs||i>=vs.length) break;
+      var nd=_pdfNeededRectAndScale(rawVp.width,rawVp.height,vs[i],12000000), img=pdfImage, T=img.tiles68||(img.tiles68=[]), t=T[i];
+      if(!nd||nd.targetScale<=PDF_BASE_SCALE*1.02){ T[i]=null; continue; } // ページ全体の絵で足りる
+      if(t&&!_pdfNeedsRerender(nd,t.img.width/t.ww,{x0:t.wx,y0:t.wy-t.wh,x1:t.wx+t.ww,y1:t.wy})) continue;
+      var s=nd.targetScale, R=nd.rect, H=rawVp.height, px=Math.round(R.x0*s), py=Math.round((H-R.y1)*s), cw=Math.max(1,Math.round(R.x1*s)-px), ch=Math.max(1,Math.round((H-R.y0)*s)-py), c=document.createElement('canvas'); c.width=cw; c.height=ch;
+      var task=page.render({canvasContext:c.getContext('2d'),viewport:page.getViewport({scale:s}),transform:[1,0,0,1,-px,-py]}); _pdfTask67=task;
+      try{ await task.promise; }catch(e){ c.width=c.height=0; if(e&&e.name==='RenderingCancelledException'){ again=true; return; } throw e; }finally{ if(_pdfTask67===task) _pdfTask67=null; }
+      if(pdfDoc!==curDoc||pdfPageNum!==curPage||pdfImage!==img||!(window.subWindows&&window.subWindows.length>=3)) return;
+      T[i]={img:c,wx:px/s,wy:H-py/s,ww:cw/s,wh:ch/s}; n++;
+      if(window._lnkMoving67&&window._lnkMoving67()){ again=true; return; }
+    }
+  }catch(e){ console.warn('[PDF高解像度再レンダリング]',e); }
+  finally{ _pdfRerenderBusy=false; if(n) scheduleDraw(); if(again) _pdfScheduleResRefresh(); }
+}
+function _pdfTiles68Off(){ openFiles.forEach(function(f){ if(f.pdfImage) f.pdfImage.tiles68=null; }); if(pdfImage){ pdfImage.tiles68=null; _pdfScheduleResRefresh(); } }
 async function _pdfCheckAndRefresh(){
+  if(typeof window._lnkMoving67==='function'&&window._lnkMoving67()){ _pdfScheduleResRefresh(); return; } // V4_67: 連動窓を動かしている間は作り直さない
   if(!pdfDoc||_pdfRerenderBusy) return;
   var curPdfDoc=pdfDoc, curPageNum=pdfPageNum, page;
   try{ page=await curPdfDoc.getPage(curPageNum); }catch(e){ return; }
   if(pdfDoc!==curPdfDoc||pdfPageNum!==curPageNum) return; // 待っている間にタブ/ページが変わっていたら中止
   var rawVp=page.getViewport({scale:1});
+  if(window.subWindows&&window.subWindows.length>=3){ await _pdfTiles68(page,rawVp,curPdfDoc,curPageNum); return; } // V4_68: 三面図
   var needed=_pdfNeededRectAndScale(rawVp.width,rawVp.height);
   if(!needed) return;
   if(!_pdfNeedsRerender(needed,_pdfImgCurrentScale(),_pdfImgCurrentRect())) return;

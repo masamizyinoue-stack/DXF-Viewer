@@ -358,7 +358,7 @@
     if(!t||t.tagName!=='CANVAS') return null;
     var sw=t.closest('.sw-window'); if(sw) return {r:t.getBoundingClientRect(),z:5002};
     if(t.id!=='ov'&&!t.closest('.lnk-window')&&!t.classList.contains('lnk-aln')) return null;
-    var a=document.getElementById('stage').getBoundingClientRect(), L=document.getElementById('lnkWin52'), b=L?L.getBoundingClientRect():a; // 連動窓がある時は両方の窓を通す
+    var a=document.getElementById('stage').getBoundingClientRect(), L=document.getElementById('lnkWin52'), b=L?L.getBoundingClientRect():a, L2=document.getElementById('lnkWin68'); if(L2) b={left:b.left,top:b.top,right:L2.getBoundingClientRect().right,bottom:b.bottom}; // 連動窓がある時は両方の窓を通す
     return {r:{left:Math.min(a.left,b.left),top:Math.min(a.top,b.top),right:Math.max(a.right,b.right),bottom:Math.max(a.bottom,b.bottom)},z:42};
   }
   function draw(){
